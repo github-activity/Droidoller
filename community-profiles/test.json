@@ -1,0 +1,52 @@
+{
+  "schema": 5,
+  "id": "6593ac1e-ca31-407e-9506-2f31a2ffd2fa",
+  "name": "test",
+  "preset": "scratch",
+  "author": "axonasif",
+  "description": "hi there",
+  "labels": "NINTENDO",
+  "combined": false,
+  "swipeButtons": true,
+  "rollButtons": false,
+  "showGuideOnFirstPlay": true,
+  "combinedX": "LX",
+  "combinedY": "RY",
+  "motion": {
+    "mode": "DISABLED",
+    "axis": "LX",
+    "degrees": 40,
+    "sensitivity": 1,
+    "deadzone": 0.07999999821186066,
+    "smoothing": 0.25,
+    "inverted": false
+  },
+  "controls": [
+    {
+      "id": "9b1ed916-4dc3-490d-9949-fdf90fcdff1a",
+      "kind": "BUTTON",
+      "x": 0.5,
+      "y": 0.5,
+      "size": 0.10000000149011612,
+      "label": "",
+      "button": "EAST",
+      "opacity": 1,
+      "color": -15130326,
+      "hidden": false,
+      "pressure": false,
+      "stick": {
+        "xAxis": "LX",
+        "yAxis": "LY",
+        "invertX": false,
+        "invertY": false,
+        "sensitivity": 1,
+        "deadzone": 0.07999999821186066,
+        "curve": "LINEAR",
+        "floating": false,
+        "range": 0.800000011920929,
+        "shape": "CIRCLE",
+        "combined": false
+      }
+    }
+  ]
+}
