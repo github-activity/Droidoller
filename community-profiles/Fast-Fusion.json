@@ -1,6 +1,6 @@
 {
   "schema": 5,
-  "id": "bef0cfdc-43f8-4388-9349-b78225592189",
+  "id": "54be3429-e5a8-47c4-8303-b116cd52c348",
   "name": "Fast Fusion",
   "preset": "racing",
   "author": "axonasif",
@@ -47,7 +47,7 @@
         "shape": "CIRCLE",
         "combined": false
       },
-      "description": "Use item or play horn",
+      "description": "Swipe into this from A to jump",
       "volumeKeys": [
         "UP"
       ]
@@ -77,7 +77,7 @@
         "shape": "CIRCLE",
         "combined": false
       },
-      "description": "Jump, hold to drift"
+      "description": "Swipe into this from A to boost"
     },
     {
       "id": "left-stick",
@@ -130,7 +130,7 @@
         "shape": "CIRCLE",
         "combined": false
       },
-      "description": "Look Back"
+      "description": "Swipe into this from A to change phase"
     },
     {
       "id": "east",
@@ -184,7 +184,7 @@
         "shape": "CIRCLE",
         "combined": false
       },
-      "description": "Brake, hold to go back"
+      "description": "Regular B button"
     },
     {
       "id": "a16c98a9-0849-4e6f-ba19-63fd6493a579",
@@ -264,7 +264,7 @@
         "combined": false
       },
       "tapToHold": true,
-      "description": "Holds L for trailing banana and shells\/bombs"
+      "description": "Holds ZL to tilt left"
     },
     {
       "id": "6a2fcb44-a89c-4dbd-8916-f51d8151063e",
@@ -344,7 +344,7 @@
         "combined": false
       },
       "tapToHold": true,
-      "description": "Holds L for trailing banana and shells\/bombs"
+      "description": "Holds ZR to tilt right"
     }
   ]
 }
