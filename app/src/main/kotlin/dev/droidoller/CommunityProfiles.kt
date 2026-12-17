@@ -4,21 +4,24 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.droidoller.core.Configuration
 import dev.droidoller.core.Profile
 import kotlinx.coroutines.Dispatchers
@@ -37,8 +40,31 @@ private const val FOLDER = "community-profiles"
 internal const val COMMUNITY_BROWSE = "$PROJECT_GITHUB/tree/main/$FOLDER"
 private const val COMMUNITY_FORK = "$PROJECT_GITHUB/fork"
 
-internal fun communityEditorUrl(profileName: String) =
-    "$PROJECT_GITHUB/new/main/$FOLDER?filename=${profileFilename(profileName)}"
+internal fun communityEditorUrl(profileName: String, existing: Boolean): String {
+    val filename = profileFilename(profileName)
+    return if (existing) "$PROJECT_GITHUB/edit/main/$FOLDER/$filename"
+    else "$PROJECT_GITHUB/new/main/$FOLDER?filename=$filename"
+}
+
+private suspend fun communityFileExists(filename: String): Result<Boolean> = withContext(Dispatchers.IO) {
+    runCatching {
+        val url = URL("https://raw.githubusercontent.com/$REPOSITORY/main/$FOLDER/$filename")
+        val connection = url.openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "HEAD"
+            connection.useCaches = false
+            connection.connectTimeout = 8_000
+            connection.readTimeout = 8_000
+            when (val status = connection.responseCode) {
+                HttpURLConnection.HTTP_OK -> true
+                HttpURLConnection.HTTP_NOT_FOUND -> false
+                else -> error("GitHub returned HTTP $status")
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+}
 
 internal fun openGitHubPage(activity: MainActivity, page: String, toast: String? = null): Boolean =
     try {
@@ -82,6 +108,19 @@ internal fun SubmitProfileDialog(activity: MainActivity, profile: Profile, onDis
     var author by rememberSaveable(profile.id) { mutableStateOf(profile.author) }
     var forkOpened by rememberSaveable { mutableStateOf(false) }
     var forkConfirmed by remember { mutableStateOf(activity.storage.communityForkConfirmed) }
+    val filename = profileFilename(profile.name)
+    var lookup by remember(filename) { mutableStateOf<Result<Boolean>?>(null) }
+    var attempt by remember(filename) { mutableIntStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME, lifecycleOwner = activity) {
+        if (lookup != null) attempt++
+    }
+    LaunchedEffect(forkConfirmed, filename, attempt) {
+        if (forkConfirmed) {
+            lookup = null
+            lookup = communityFileExists(filename)
+        }
+    }
+    val existing = lookup?.getOrNull()
     fun openFork() {
         if (openGitHubPage(activity, COMMUNITY_FORK, "Create your fork, then return to Droidoller.")) {
             forkOpened = true
@@ -91,57 +130,137 @@ internal fun SubmitProfileDialog(activity: MainActivity, profile: Profile, onDis
         activity.storage.communityForkConfirmed = true
         forkConfirmed = true
     }
-    AppAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Submit to community") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                if (forkConfirmed) {
-                    OutlinedTextField(author, { author = it.take(Configuration.MAX_AUTHOR) }, Modifier.fillMaxWidth(),
-                        singleLine = true, label = { Text("Author name (optional)") })
-                    SubmissionStep("1", "Paste the copied JSON into the new file on GitHub. The filename is filled in.")
-                    SubmissionStep("2", "Tap Commit changes…, then Propose changes in the pop-up.")
-                    SubmissionStep("3", "Tap Create pull request and submit it. Your layout appears in Community after it’s merged.")
-                    TextButton(onClick = ::openFork) { Text("Open fork setup") }
-                } else {
-                    SectionTitle("Set up your GitHub fork")
-                    Text(
-                        if (forkOpened) "Once GitHub has created your fork, return here and tap My fork is ready."
-                        else "Open GitHub, sign in, and tap Create fork. Then come back to Droidoller to share your layout.",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    if (forkOpened) {
-                        TextButton(onClick = ::openFork) { Text("Reopen GitHub fork page") }
-                    } else {
-                        TextButton(onClick = ::confirmFork) { Text("I already have a fork") }
+    AppDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        BoxWithConstraints(
+            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 12.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            val wide = maxWidth.coerceAtMost(680.dp) >= 550.dp * LocalDensity.current.fontScale
+            Surface(
+                Modifier.widthIn(max = if (forkConfirmed) 680.dp else 480.dp).fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp), color = Panel, border = BorderStroke(1.dp, Line),
+            ) {
+                Column {
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("Submit to community", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold)
+                        IconButton(onClick = onDismiss) {
+                            Icon(painterResource(R.drawable.ic_close), contentDescription = "Close")
+                        }
+                    }
+                    HorizontalDivider(color = Line)
+                    key(forkConfirmed) {
+                        val scroll = rememberScrollState()
+                        Box(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                                    .verticalScroll(scroll).padding(vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                if (forkConfirmed) {
+                                    SubmissionSteps(wide, existing == true)
+                                    OutlinedTextField(
+                                        author, { author = it.take(Configuration.MAX_AUTHOR) },
+                                        Modifier.widthIn(max = 360.dp).fillMaxWidth(),
+                                        singleLine = true, label = { Text("Author name (optional)") },
+                                    )
+                                    when {
+                                        lookup == null -> Hint("Checking GitHub for $filename…")
+                                        lookup?.isFailure == true ->
+                                            Hint("Couldn’t check the filename on GitHub. Tap Retry check.")
+                                        existing == true -> Hint("Updating $filename after the pull request is merged.")
+                                        else -> Hint("Your profile appears in Community after the pull request is merged.")
+                                    }
+                                } else {
+                                    SectionTitle("Set up your GitHub fork")
+                                    Text(
+                                        if (forkOpened) "Once GitHub creates your fork, return here and tap My fork is ready."
+                                        else "Open GitHub, sign in, and select Create fork. Then come back to Droidoller to share your layout.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                }
+                            }
+                            ScrollIndicator(scroll, 16.dp)
+                        }
+                    }
+                    HorizontalDivider(color = Line)
+                    FlowRow(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    ) {
+                        if (forkConfirmed) {
+                            TextButton(onClick = ::openFork) { Text("Open fork setup") }
+                            if (lookup?.isFailure == true) {
+                                Button(onClick = { attempt++ }, shape = ActionCorner) { Text("Retry check") }
+                            } else {
+                                Button(onClick = {
+                                    val edit = existing ?: return@Button
+                                    val submission = profile.copy(author = author.trim())
+                                    activity.copy(Configuration.export(submission), "Profile JSON")
+                                    if (submission.author != profile.author) activity.updateProfile(submission)
+                                    openGitHubPage(
+                                        activity, communityEditorUrl(submission.name, edit),
+                                        if (edit) "JSON copied. Replace the existing file contents on GitHub."
+                                        else "JSON copied. Paste into the new file, then propose changes.",
+                                    )
+                                }, enabled = existing != null && author.none { it.isISOControl() }, shape = ActionCorner) {
+                                    Text(if (existing == true) "Copy JSON & edit on GitHub" else "Copy JSON & open GitHub")
+                                }
+                            }
+                        } else if (forkOpened) {
+                            TextButton(onClick = ::openFork) { Text("Reopen GitHub fork page") }
+                            Button(onClick = ::confirmFork, shape = ActionCorner) { Text("My fork is ready") }
+                        } else {
+                            TextButton(onClick = ::confirmFork) { Text("I already have a fork") }
+                            Button(onClick = ::openFork, shape = ActionCorner) { Text("Fork Droidoller") }
+                        }
                     }
                 }
             }
-        },
-        confirmButton = {
-            if (forkConfirmed) {
-                Button(onClick = {
-                    val submission = profile.copy(author = author.trim())
-                    activity.copy(Configuration.export(submission), "Profile JSON")
-                    if (submission.author != profile.author) activity.updateProfile(submission)
-                    openGitHubPage(activity, communityEditorUrl(submission.name),
-                        "JSON copied. Paste into the new file, then propose changes.")
-                }, enabled = author.none { it.isISOControl() }, shape = ActionCorner) { Text("Copy JSON & open GitHub") }
-            } else if (forkOpened) {
-                Button(onClick = ::confirmFork, shape = ActionCorner) { Text("My fork is ready") }
-            } else {
-                Button(onClick = ::openFork, shape = ActionCorner) { Text("Fork Droidoller") }
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-    )
+        }
+    }
 }
 
 @Composable
-private fun SubmissionStep(number: String, instructions: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        Text(number, color = Accent, style = MaterialTheme.typography.labelLarge)
-        Text(instructions, style = MaterialTheme.typography.bodyMedium)
+private fun SubmissionSteps(wide: Boolean, existing: Boolean) {
+    val pasteStep = if (existing)
+        "Replace your profile" to "Replace the existing JSON in GitHub’s editor with the copied profile."
+    else "Paste your profile" to "Paste the copied JSON into GitHub’s editor. The filename is filled in."
+    val steps = listOf(
+        pasteStep,
+        "Propose changes" to "Tap Commit changes…, then Propose changes in the pop-up.",
+        "Open a pull request" to "Tap Create pull request and submit it.",
+    )
+    if (wide) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            steps.forEachIndexed { index, (title, instructions) ->
+                SubmissionStep(index + 1, title, instructions, Modifier.weight(1f).fillMaxHeight())
+            }
+        }
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            steps.forEachIndexed { index, (title, instructions) ->
+                SubmissionStep(index + 1, title, instructions, Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+@Composable
+private fun SubmissionStep(number: Int, title: String, instructions: String, modifier: Modifier) {
+    Surface(modifier, shape = ActionCorner, color = PanelAlt, border = BorderStroke(1.dp, Line)) {
+        Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Surface(Modifier.size(22.dp), shape = CircleShape, color = AccentContainer, contentColor = Accent) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(number.toString(), style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                SectionTitle(title)
+                Hint(instructions)
+            }
+        }
     }
 }
 

@@ -227,7 +227,20 @@ internal fun Profiles(activity: MainActivity, wide: Boolean) {
                 if (!wide && preview == null && profile.matchRank(filter) != null) {
                     item("local-actions") { Actions(Modifier.fillMaxWidth().padding(top = 4.dp), narrowPreviewHeight) }
                 }
-                item("community-heading") { LibraryHeading("Community") }
+                item("community-heading") {
+                    Row(
+                        Modifier.padding(top = 4.dp).clip(ActionCorner)
+                            .clickable(role = Role.Button, onClickLabel = "Open community profiles on GitHub") {
+                                openGitHubPage(activity, COMMUNITY_BROWSE)
+                            }
+                            .heightIn(min = 32.dp).padding(end = 7.dp).semantics { heading() },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text("Community", color = Accent, style = MaterialTheme.typography.labelLarge)
+                        Icon(painterResource(R.drawable.ic_open_external), null, Modifier.size(13.dp), tint = Accent)
+                    }
+                }
                 when {
                     community == null -> item("community-loading") { Hint("Loading community profiles…") }
                     community?.isFailure == true -> item("community-error") {
