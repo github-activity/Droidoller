@@ -1,6 +1,6 @@
 {
   "schema": 5,
-  "id": "52aa2fa5-76f8-4ed5-94cd-08af24c8fb74",
+  "id": "6b931b95-7a42-4beb-bfa3-cb7a5e6d8ce1",
   "name": "PAC-MAN",
   "preset": "racing",
   "author": "axonasif",
@@ -46,8 +46,7 @@
         "range": 0.800000011920929,
         "shape": "CIRCLE",
         "combined": false
-      },
-      "description": "Swipe into this from A to jump"
+      }
     },
     {
       "id": "r",
@@ -79,7 +78,7 @@
       "id": "left-stick",
       "kind": "STICK",
       "x": 0.13165074586868286,
-      "y": 0.5477706789970398,
+      "y": 0.4522292912006378,
       "size": 0.22342275083065033,
       "label": "LEFT STICK",
       "button": "EAST",
@@ -92,7 +91,7 @@
         "yAxis": "LY",
         "invertX": false,
         "invertY": false,
-        "sensitivity": 0.8012968301773071,
+        "sensitivity": 1.00118887424469,
         "deadzone": 0.07999999821186066,
         "curve": "LINEAR",
         "floating": false,
@@ -105,7 +104,7 @@
       "id": "west",
       "kind": "BUTTON",
       "x": 0.9092769622802734,
-      "y": 0.4522292912006378,
+      "y": 0.404458612203598,
       "size": 0.15637923777103424,
       "label": "",
       "button": "NORTH",
@@ -132,7 +131,7 @@
       "id": "east",
       "kind": "BUTTON",
       "x": 0.7864938378334045,
-      "y": 0.4522292912006378,
+      "y": 0.404458612203598,
       "size": 0.15595772862434387,
       "label": "",
       "button": "EAST",
@@ -161,9 +160,9 @@
     {
       "id": "south",
       "kind": "BUTTON",
-      "x": 0.39768075942993164,
-      "y": 0.30891719460487366,
-      "size": 0.10843309760093689,
+      "x": 0.8478854298591614,
+      "y": 0.6433120965957642,
+      "size": 0.15756268799304962,
       "label": "",
       "button": "SOUTH",
       "opacity": 1,
@@ -183,7 +182,7 @@
         "shape": "CIRCLE",
         "combined": false
       },
-      "description": "Regular B button"
+      "description": "Regular B button but also used for jumping in boss battles"
     },
     {
       "id": "a16c98a9-0849-4e6f-ba19-63fd6493a579",
