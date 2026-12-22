@@ -29,10 +29,12 @@ import dev.droidoller.core.Profile
 import dev.droidoller.core.VolumeKey
 import dev.droidoller.core.Shape
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.InputStream
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private enum class InspectorTab { LAYOUT, CONTROL, MOTION }
 
@@ -380,12 +382,21 @@ private fun MotionInspector(
 ) {
     val motion = draft.motion
     var showMotionHelp by rememberSaveable { mutableStateOf(false) }
-    var calibrating by remember { mutableStateOf(false) }
+    var calibration by remember(draft.id) { mutableStateOf<CalibrationPreview?>(null) }
     var calibrationStatus by remember { mutableStateOf<String?>(null) }
-    if (calibrating && motion.mode.tilt) {
-        DisposableEffect(draft.id) {
-            activity.calibrating(draft)
+    var gyroStatus by remember(draft.id) { mutableStateOf<String?>(null) }
+    calibration?.let { target ->
+        DisposableEffect(draft.id, target) {
+            activity.calibrating(draft, target)
             onDispose { activity.calibrating(null) }
+        }
+    }
+    if (calibration == CalibrationPreview.GYRO) {
+        LaunchedEffect(draft.id) {
+            delay(1_600)
+            gyroStatus = if (activity.motion.saveGyroCalibration()) "Gyro calibration saved."
+            else "Calibration couldn’t get a steady reading. Set the phone down and try again."
+            calibration = null
         }
     }
     PanelGroup("Motion and tilt steering") {
@@ -397,10 +408,9 @@ private fun MotionInspector(
                 MotionMode.BOTH -> "Native and tilt"
             }
         }, onHelp = { showMotionHelp = !showMotionHelp }) {
-            if (!it.tilt) {
-                calibrating = false
-                calibrationStatus = null
-            }
+            calibration = null
+            calibrationStatus = null
+            gyroStatus = null
             update(motion.copy(mode = it), false)
         }
         if (showMotionHelp) {
@@ -412,37 +422,64 @@ private fun MotionInspector(
         if (motion.mode.native && !activity.motion.fullMotion) {
             Hint("Full native motion requires an accelerometer and gyroscope.")
         }
+        if (motion.mode.native) {
+            SectionTitle("Gyro aiming")
+            Meter("Gyro sensitivity", motion.gyroSensitivity, .25f..6f, factor(motion.gyroSensitivity),
+                { update(motion.copy(gyroSensitivity = it), true) }, finish)
+            Meter("Gyro smoothing", motion.gyroSmoothingMillis.toFloat(), 0f..40f,
+                if (motion.gyroSmoothingMillis == 0) "Off" else "${motion.gyroSmoothingMillis} ms",
+                { update(motion.copy(gyroSmoothingMillis = it.roundToInt()), true) }, finish)
+            Hint("Raise sensitivity to aim with less phone movement. Smoothing steadies small jumps and adds a slight delay.")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (calibration == CalibrationPreview.GYRO) {
+                    TextButton(onClick = {
+                        calibration = null
+                        gyroStatus = null
+                    }) { Text("Cancel gyro calibration") }
+                } else {
+                    TextButton(onClick = {
+                        gyroStatus = "Keep the phone still…"
+                        calibration = CalibrationPreview.GYRO
+                    }, enabled = activity.motion.gyroAvailable && calibration == null) { Text("Calibrate gyro") }
+                    TextButton(onClick = {
+                        activity.motion.resetGyroCalibration(draft.id)
+                        gyroStatus = "Gyro calibration reset."
+                    }, enabled = activity.motion.gyroAvailable && calibration == null) { Text("Reset gyro calibration") }
+                }
+            }
+            Hint(gyroStatus ?: "Set the phone down before calibrating. This corrects slow drift while it’s still.")
+        }
         if (motion.mode.tilt) {
             if (!activity.motion.tiltAvailable) Hint("This phone does not provide a rotation-vector or gravity sensor.")
             Choice("Tilt axis", motion.axis, Axis.entries, ::axisName) { update(motion.copy(axis = it), false) }
             Toggle("Invert steering", motion.inverted) { update(motion.copy(inverted = it), false) }
             Meter("Tilt range", motion.degrees, 10f..85f, "${motion.degrees.toInt()}°",
                 { update(motion.copy(degrees = it), true) }, finish)
-            Meter("Sensitivity", motion.sensitivity, .25f..3f, factor(motion.sensitivity),
+            Meter("Tilt sensitivity", motion.sensitivity, .25f..3f, factor(motion.sensitivity),
                 { update(motion.copy(sensitivity = it), true) }, finish)
             Meter("Deadzone", motion.deadzone, 0f.. .6f, percent(motion.deadzone),
                 { update(motion.copy(deadzone = it), true) }, finish)
-            Meter("Smoothing", motion.smoothing, 0f.. .9f, percent(motion.smoothing),
+            Meter("Tilt smoothing", motion.smoothing, 0f.. .9f, percent(motion.smoothing),
                 { update(motion.copy(smoothing = it), true) }, finish)
             SectionTitle("Tilt calibration")
             Hint("Hold the phone upright in your playing position. Neutral is saved on this phone.")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                if (!calibrating) {
+                if (calibration != CalibrationPreview.TILT) {
                     TextButton(onClick = {
-                        calibrating = true
+                        calibration = CalibrationPreview.TILT
                         calibrationStatus = "Hold the phone steady, then save neutral."
-                    }, enabled = activity.motion.tiltAvailable) { Text("Start calibration") }
+                    }, enabled = activity.motion.tiltAvailable && calibration == null) { Text("Start calibration") }
                 } else {
                     TextButton(onClick = {
                         if (activity.motion.calibrate()) {
-                            calibrating = false
+                            calibration = null
                             calibrationStatus = "Tilt neutral saved."
                         } else {
                             calibrationStatus = "Hold the phone more upright, then try again."
                         }
                     }) { Text("Save neutral") }
                     TextButton(onClick = {
-                        calibrating = false
+                        calibration = null
                         calibrationStatus = null
                     }) { Text("Cancel calibration") }
                 }

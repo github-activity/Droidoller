@@ -72,6 +72,8 @@ data class MotionConfig(
     val deadzone: Float = .08f,
     val smoothing: Float = .25f,
     val inverted: Boolean = false,
+    val gyroSensitivity: Float = 1f,
+    val gyroSmoothingMillis: Int = 0,
 ) {
     fun steering(degreesFromCenter: Float): Float {
         val angle = (degreesFromCenter + 540f) % 360f - 180f

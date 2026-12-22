@@ -170,7 +170,10 @@ object Configuration {
         .put("motion", with(p.motion) {
             JSONObject().put("mode", mode.name).put("axis", axis.name).put("degrees", degrees.toDouble())
                 .put("sensitivity", sensitivity.toDouble()).put("deadzone", deadzone.toDouble()).put("smoothing", smoothing.toDouble())
-                .put("inverted", inverted)
+                .put("inverted", inverted).also {
+                    if (gyroSensitivity != 1f) it.put("gyroSensitivity", gyroSensitivity.toDouble())
+                    if (gyroSmoothingMillis != 0) it.put("gyroSmoothingMillis", gyroSmoothingMillis)
+                }
         }).put("controls", JSONArray(p.controls.map { c ->
             JSONObject().put("id", c.id).put("kind", c.kind.name).put("x", c.x.toDouble()).put("y", c.y.toDouble())
                 .put("size", c.size.toDouble()).put("label", c.label).put("button", c.button.name)
@@ -230,7 +233,8 @@ object Configuration {
             MotionConfig(motion.choice("mode", MotionMode.DISABLED), motion.choice("axis", Axis.LX),
                 motion.number("degrees", 10f, 85f, 40f), motion.number("sensitivity", .25f, 3f, 1f),
                 motion.number("deadzone", 0f, .6f, .08f), motion.number("smoothing", 0f, .9f, .25f),
-                motion.optBoolean("inverted")),
+                motion.optBoolean("inverted"), motion.number("gyroSensitivity", .25f, 6f, 1f),
+                motion.number("gyroSmoothingMillis", 0f, 40f, 0f).toInt()),
             swipeButtons = o.optBoolean("swipeButtons"),
             rollButtons = o.optBoolean("rollButtons") && !o.optBoolean("swipeButtons"),
             showGuideOnFirstPlay = o.optBoolean("showGuideOnFirstPlay", true),

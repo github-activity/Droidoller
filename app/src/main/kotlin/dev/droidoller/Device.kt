@@ -13,6 +13,9 @@ import android.os.BatteryManager
 import android.view.Surface
 import androidx.core.content.edit
 import dev.droidoller.core.Configuration
+import dev.droidoller.core.GyroCalibration
+import dev.droidoller.core.GyroFilter
+import dev.droidoller.core.GyroVector
 import dev.droidoller.core.Identity
 import dev.droidoller.core.InputState
 import dev.droidoller.core.MotionConfig
@@ -98,6 +101,24 @@ class Storage(context: Context) {
             if (center == null) remove("tilt.$id") else putFloat("tilt.$id", center)
         }
     }
+
+    internal fun gyroBias(id: String): GyroVector = GyroVector(
+        prefs.getFloat("gyro.$id.x", 0f), prefs.getFloat("gyro.$id.y", 0f), prefs.getFloat("gyro.$id.z", 0f),
+    ).let { if (it.isFinite) it else GyroVector() }
+
+    internal fun saveGyroBias(id: String, bias: GyroVector?) {
+        prefs.edit {
+            if (bias == null) {
+                remove("gyro.$id.x")
+                remove("gyro.$id.y")
+                remove("gyro.$id.z")
+            } else {
+                putFloat("gyro.$id.x", bias.x)
+                putFloat("gyro.$id.y", bias.y)
+                putFloat("gyro.$id.z", bias.z)
+            }
+        }
+    }
 }
 
 fun localAddresses(context: Context): List<String> {
@@ -148,6 +169,8 @@ fun batteryStatus(context: Context): Int {
     }
 }
 
+internal enum class CalibrationPreview { TILT, GYRO }
+
 class MotionSensors(
     context: Context,
     private val input: InputState,
@@ -162,24 +185,29 @@ class MotionSensors(
     private val gravity = manager.getDefaultSensor(Sensor.TYPE_GRAVITY)
     private val matrix = FloatArray(9)
     val fullMotion get() = accel != null && gyro != null
+    internal val gyroAvailable get() = gyro != null
     val tiltAvailable get() = vector != null || gravity != null
     private var config = MotionConfig()
     private var profileId = ""
     private var center = 0f
     private var angle: Float? = null
     private var smoothed = 0f
-    private var gx = 0f
-    private var gy = 0f
-    private var gz = 0f
+    private val gyroFilter = GyroFilter()
+    private var gyroCalibration: GyroCalibration? = null
+    private var angularVelocity = GyroVector()
+    private val acceleration = FloatArray(3)
     private var lastTimestamp = 0L
-    private var gyroTimestamp = 0L
+    private var accelerationMicros = 0L
+    private var gyroMicros = 0L
     private var active = false
-    private var calibrationPreview = false
+    private var calibrationPreview: CalibrationPreview? = null
     private var bluetoothTransport = false
     private var bluetoothMotion = false
 
-    fun configure(profile: Profile, enabled: Boolean, calibrationPreview: Boolean = false, bluetooth: Boolean = false) {
-        val streamBluetooth = bluetooth && fullMotion && profile.motion.mode.native && !calibrationPreview
+    internal fun configure(
+        profile: Profile, enabled: Boolean, calibrationPreview: CalibrationPreview? = null, bluetooth: Boolean = false,
+    ) {
+        val streamBluetooth = bluetooth && fullMotion && profile.motion.mode.native && calibrationPreview == null
         if (profileId == profile.id && config == profile.motion && active == enabled &&
             this.calibrationPreview == calibrationPreview && bluetoothTransport == bluetooth) return
         this.calibrationPreview = calibrationPreview
@@ -193,18 +221,33 @@ class MotionSensors(
         center = storage.calibration(profileId) ?: 0f
         angle = null
         smoothed = 0f
-        gx = 0f
-        gy = 0f
-        gz = 0f
-        gyroTimestamp = 0L
+        gyroFilter.reset(storage.gyroBias(profileId))
+        angularVelocity = GyroVector()
+        accelerationMicros = 0L
+        gyroMicros = 0L
+        gyroCalibration = if (enabled && calibrationPreview == CalibrationPreview.GYRO) GyroCalibration() else null
         input.tilt(0f)
         if (!enabled) return
-        if (config.mode.native && !calibrationPreview && (!bluetooth || streamBluetooth)) {
+        if (gyroCalibration != null) gyro?.let { manager.registerListener(this, it, 8_000) }
+        if (config.mode.native && calibrationPreview == null && (!bluetooth || streamBluetooth)) {
             val period = if (streamBluetooth) 5_000 else 8_000
             accel?.let { manager.registerListener(this, it, period) }
             gyro?.let { manager.registerListener(this, it, period) }
         }
-        if (config.mode.tilt) (vector ?: gravity)?.let { manager.registerListener(this, it, 16_000) }
+        if (config.mode.tilt && calibrationPreview != CalibrationPreview.GYRO) {
+            (vector ?: gravity)?.let { manager.registerListener(this, it, 16_000) }
+        }
+    }
+
+    internal fun saveGyroCalibration(): Boolean {
+        val bias = gyroCalibration?.bias() ?: return false
+        storage.saveGyroBias(profileId, bias)
+        return true
+    }
+
+    internal fun resetGyroCalibration(id: String) {
+        storage.saveGyroBias(id, null)
+        if (profileId == id) gyroFilter.reset(GyroVector())
     }
 
     fun calibrate(): Boolean {
@@ -229,21 +272,28 @@ class MotionSensors(
         val rotation = rotation()
         when (event.sensor.type) {
             Sensor.TYPE_GYROSCOPE -> {
-                gyroTimestamp = event.timestamp / 1_000
-                gx = screenX(values[0], values[1], rotation) * RAD_TO_DEG
-                gy = screenY(values[0], values[1], rotation) * RAD_TO_DEG
-                gz = values[2] * RAD_TO_DEG
+                val micros = event.timestamp / 1_000
+                val raw = GyroVector(values[0] * RAD_TO_DEG, values[1] * RAD_TO_DEG, values[2] * RAD_TO_DEG)
+                gyroCalibration?.let {
+                    it.sample(raw, micros)
+                    return
+                }
+                if (!raw.isFinite || micros <= gyroMicros) return
+                gyroMicros = micros
+                angularVelocity = gyroFilter.sample(raw, micros, config.gyroSensitivity, config.gyroSmoothingMillis)
+                if (bluetoothMotion && accelerationMicros > 0 &&
+                    kotlin.math.abs(micros - accelerationMicros) <= 50_000L) {
+                    // Sample Bluetooth aim on the gyro clock and pair it with recent acceleration.
+                    publishMotion(micros, rotation, bluetooth = true)
+                }
             }
             Sensor.TYPE_ACCELEROMETER -> {
                 val timestamp = event.timestamp / 1_000
-                if (timestamp <= lastTimestamp) return
-                lastTimestamp = timestamp
-                val g = SensorManager.GRAVITY_EARTH
-                val gyroReady = !bluetoothMotion || gyroTimestamp > 0 && kotlin.math.abs(timestamp - gyroTimestamp) <= 50_000
-                input.sensor(MotionSample(timestamp, screenX(values[0], values[1], rotation) / g,
-                    -values[2] / g, -screenY(values[0], values[1], rotation) / g,
-                    if (gyroReady) gx else 0f, if (gyroReady) gz else 0f, if (gyroReady) gy else 0f),
-                    bluetooth = bluetoothMotion)
+                if (timestamp <= accelerationMicros ||
+                    !values[0].isFinite() || !values[1].isFinite() || !values[2].isFinite()) return
+                accelerationMicros = timestamp
+                for (axis in acceleration.indices) acceleration[axis] = values[axis] / SensorManager.GRAVITY_EARTH
+                if (!bluetoothMotion) publishMotion(timestamp, rotation, bluetooth = false)
             }
             Sensor.TYPE_GAME_ROTATION_VECTOR, Sensor.TYPE_ROTATION_VECTOR -> {
                 SensorManager.getRotationMatrixFromVector(matrix, values)
@@ -252,6 +302,17 @@ class MotionSensors(
             Sensor.TYPE_GRAVITY -> updateTilt(values[0] / SensorManager.GRAVITY_EARTH,
                 values[1] / SensorManager.GRAVITY_EARTH, rotation)
         }
+    }
+
+    private fun publishMotion(micros: Long, rotation: Int, bluetooth: Boolean) {
+        if (micros <= lastTimestamp) return
+        lastTimestamp = micros
+        val (x, y, z) = if (gyroMicros > 0 && kotlin.math.abs(micros - gyroMicros) <= 50_000L) angularVelocity
+        else GyroVector()
+        input.sensor(MotionSample(micros,
+            screenX(acceleration[0], acceleration[1], rotation), -acceleration[2],
+            -screenY(acceleration[0], acceleration[1], rotation),
+            screenX(x, y, rotation), z, screenY(x, y, rotation)), bluetooth = bluetooth)
     }
 
     private fun updateTilt(rawX: Float, rawY: Float, rotation: Int) {
@@ -267,7 +328,7 @@ class MotionSensors(
         angle = next
         val desired = config.steering(next - center)
         smoothed += (desired - smoothed) * (1f - config.smoothing)
-        if (!calibrationPreview) input.tilt(if (kotlin.math.abs(smoothed) < .001f) 0f else smoothed)
+        if (calibrationPreview == null) input.tilt(if (kotlin.math.abs(smoothed) < .001f) 0f else smoothed)
     }
 
     override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit

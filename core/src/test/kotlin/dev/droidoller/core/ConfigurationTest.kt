@@ -64,6 +64,23 @@ class ConfigurationTest {
         assertEquals("", Configuration.import(Configuration.export(stock.copy(description = ""))).description)
     }
 
+    @Test fun persistsGyroTuningAndDefaultsOlderProfilesToUnfilteredMotion() {
+        val older = Configuration.import(Configuration.export(Presets.default))
+        assertEquals(1f, older.motion.gyroSensitivity, 0f)
+        assertEquals(0, older.motion.gyroSmoothingMillis)
+        val profile = older.copy(motion = older.motion.copy(
+            mode = MotionMode.NATIVE, gyroSensitivity = 2.5f, gyroSmoothingMillis = 10,
+        ))
+        val exported = Configuration.export(profile)
+        assertEquals(profile.motion, Configuration.import(exported).motion)
+        assertEquals(profile, Configuration.loadProfiles(Configuration.saveProfiles(listOf(profile))).single())
+        val invalid = JSONObject(exported)
+        invalid.getJSONObject("motion").put("gyroSensitivity", -10)
+        assertThrows(IllegalArgumentException::class.java) { Configuration.import(invalid.toString()) }
+        invalid.getJSONObject("motion").put("gyroSensitivity", 3.5).put("gyroSmoothingMillis", 3000)
+        assertThrows(IllegalArgumentException::class.java) { Configuration.import(invalid.toString()) }
+    }
+
     @Test fun rejectsInvalidImportedProfileDescriptions() {
         val source = JSONObject(Configuration.export(Presets.default))
         for (invalid in listOf(42, "a".repeat(Configuration.MAX_PROFILE_DESCRIPTION + 1), "with\nline break")) {

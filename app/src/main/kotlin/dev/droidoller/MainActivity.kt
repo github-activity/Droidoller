@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
     var editorReturnScreen = Screen.HOME
         private set
     private var calibrationProfile: Profile? = null
+    private var calibrationTarget = CalibrationPreview.TILT
     internal var guideOpen by mutableStateOf(false)
         private set
     internal val inputHandoff = InputHandoff(SystemClock::uptimeMillis)
@@ -925,6 +926,7 @@ class MainActivity : ComponentActivity() {
         profiles = profiles.filterNot { it.id == id }
         if (selected == id) selected = profiles.first().id
         storage.calibrate(id, null)
+        storage.saveGyroBias(id, null)
         storage.forgetGuide(id)
         saveProfiles()
     }
@@ -942,8 +944,9 @@ class MainActivity : ComponentActivity() {
         updateMotion()
     }
 
-    fun calibrating(draft: Profile?) {
+    internal fun calibrating(draft: Profile?, target: CalibrationPreview = CalibrationPreview.TILT) {
         calibrationProfile = draft
+        calibrationTarget = target
         updateMotion()
     }
 
@@ -1031,7 +1034,7 @@ class MainActivity : ComponentActivity() {
         val draft = calibrationProfile
         if (draft != null && screen == Screen.EDITOR) {
             // The editor dialog owns window focus during calibration.
-            motion.configure(draft, resumed, calibrationPreview = true)
+            motion.configure(draft, resumed, calibrationPreview = calibrationTarget)
             return
         }
         motion.configure(profile, resumed && hasWindowFocus() &&
