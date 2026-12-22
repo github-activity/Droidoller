@@ -1,5 +1,15 @@
 # Verification and limitations
 
+## Linux gyro replay
+
+The Linux test ran the **Outer Base** demo level in Yamagi Quake II 8.60. A local Unix socket substituted for the Bluetooth transport so SDL 2.32.10 could negotiate the Switch input mode and read the production encoder's HID reports. The game logged its camera angles while processing SDL's normal gyro events. With in-game filtering disabled and sensitivity at 1×, Quake II read 30.03°/s on each axis from a 30°/s input.
+
+In a separate replay, the gyro stopped delivering samples after roughly 12° of physical rotation. The old encoder cleared the entire IMU report when the samples expired. SDL discarded those reports and the camera turned about 72° before the sensor feed resumed two seconds later. The updated encoder reports zero angular velocity with the last acceleration, bringing the camera to rest at about 12° in the same scenario.
+
+In-game filtering also affected slow movement. For a 1.2° synthetic pitch, Yamagi's default gyro settings moved the camera about 0.56°. The 1× replay with in-game smoothing and tightening disabled moved it about 1.26°. These figures describe the Linux game's gyro path. Physical phone sensors, Android Bluetooth transport, macOS, and the Switch version of Quake II require separate testing. [Yamagi Quake II](https://github.com/yquake2/yquake2/tree/QUAKE2_8_60) · [SDL Switch HID driver](https://github.com/libsdl-org/SDL/blob/release-2.32.10/src/joystick/hidapi/SDL_hidapi_switch.c)
+
+## Earlier checks
+
 The Bluetooth reconnect update adds JVM coverage for recent-host order, unpaired devices, the reconnect toggle and retry limits. App switching, lock-screen recovery and host reconnection still need physical Android and host testing.
 
 Version 1.4.3 introduced the playback now called Immersive. JVM tests cover sustained quiet rumble, repeated weak peaks, stop and release behavior, Bluetooth motor mixing, and persistence of the playback selection.

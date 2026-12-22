@@ -270,6 +270,7 @@ internal class BluetoothPad(
         private var codec = SwitchHid(serial)
         private var reportProtocol = true
         private var epoch = 0L
+        private var imuCadence = false
         private var phase = Phase.BINDING
         private var reportedImportance: Int? = null
         val registered get() = phase == Phase.REGISTERED
@@ -312,9 +313,19 @@ internal class BluetoothPad(
                 if (device == null || !foreground) return@current
                 sendInput()
                 val now = SystemClock.uptimeMillis()
+                if (imuCadence != codec.streamsMotion) {
+                    imuCadence = codec.streamsMotion
+                    epoch = now
+                }
                 // Skip elapsed ticks when Android stalls the worker.
-                val tick = (now - epoch) * 60L / 1000 + 1
-                queue.postAtTime(this, epoch + (tick * 1000 + 59) / 60)
+                val next = if (imuCadence) {
+                    // A Switch IMU report contains three samples on a 5 ms sensor clock.
+                    epoch + ((now - epoch) / 15 + 1) * 15
+                } else {
+                    val tick = (now - epoch) * 60L / 1000 + 1
+                    epoch + (tick * 1000 + 59) / 60
+                }
+                queue.postAtTime(this, next)
             }
         }
 

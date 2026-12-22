@@ -12,6 +12,8 @@ class SwitchHid(private val serial: ByteArray) {
     private var lights = 0
     private var vibration = false
     private var imuEnabled = false
+    private var lastImuSample = MotionSample()
+    private var neutralImuReports = 0
     var inputId = SIMPLE
         private set
     val streamsMotion get() = inputId == FULL && imuEnabled
@@ -26,12 +28,7 @@ class SwitchHid(private val serial: ByteArray) {
         SIMPLE -> simple.apply { writeSimple(this, state) }
         FULL -> full.apply {
             writeState(this, state, battery, nowMillis)
-            val motion = state.bluetoothMotion
-            if (imuEnabled && motion != null && nowMicros - motion.newest.micros in 0L..50_000L) {
-                writeImu(this, 12, motion.newest)
-                writeImu(this, 24, motion.previous)
-                writeImu(this, 36, motion.oldest)
-            } else fill(0, fromIndex = 12)
+            writeMotion(this, state.bluetoothMotion, nowMicros)
         }
         else -> null
     }
@@ -74,6 +71,7 @@ class SwitchHid(private val serial: ByteArray) {
             0x38 -> if (arg != null) 0x80 else 0 // Home LED
             0x40 -> if (arg == 0 || arg == 1) {
                 imuEnabled = arg == 1
+                if (!imuEnabled) neutralImuReports = 0
                 0x80
             } else 0
             0x41 -> if (arg != null) 0x80 else 0 // Virtual sensor uses the factory calibration scales.
@@ -145,15 +143,37 @@ class SwitchHid(private val serial: ByteArray) {
         put16(out, at, value)
     }
 
-    private fun writeImu(out: ByteArray, at: Int, sample: MotionSample) {
+    private fun writeMotion(out: ByteArray, motion: MotionHistory?, nowMicros: Long) {
+        if (imuEnabled && motion != null && nowMicros - motion.newest.micros in 0L..50_000L) {
+            writeImu(out, 12, motion.newest)
+            writeImu(out, 24, motion.previous)
+            writeImu(out, 36, motion.oldest)
+            lastImuSample = motion.newest
+            neutralImuReports = 4
+        } else if (imuEnabled && neutralImuReports > 0) {
+            // SDL ignores reports with all-zero acceleration. Send real zero-rate
+            // samples so a game that holds the last rate can stop its camera.
+            writeImu(out, 12, lastImuSample, stationary = true)
+            out.copyInto(out, 24, 12, 24)
+            out.copyInto(out, 36, 12, 24)
+            neutralImuReports--
+        } else {
+            out.fill(0, fromIndex = 12)
+        }
+    }
+
+    private fun writeImu(out: ByteArray, at: Int, sample: MotionSample, stationary: Boolean = false) {
         // Convert DSU screen coordinates to Pro Controller X toward the triggers,
         // Y toward the left, and Z out of the face.
-        put16(out, at, imuValue(-sample.az, ACCEL_COUNTS_PER_G))
-        put16(out, at + 2, imuValue(-sample.ax, ACCEL_COUNTS_PER_G))
-        put16(out, at + 4, imuValue(-sample.ay, ACCEL_COUNTS_PER_G))
-        put16(out, at + 6, imuValue(sample.roll, GYRO_COUNTS_PER_DPS))
-        put16(out, at + 8, imuValue(-sample.pitch, GYRO_COUNTS_PER_DPS))
-        put16(out, at + 10, imuValue(sample.yaw, GYRO_COUNTS_PER_DPS))
+        val x = imuValue(-sample.az, ACCEL_COUNTS_PER_G)
+        val y = imuValue(-sample.ax, ACCEL_COUNTS_PER_G)
+        val z = imuValue(-sample.ay, ACCEL_COUNTS_PER_G)
+        put16(out, at, x)
+        put16(out, at + 2, y)
+        put16(out, at + 4, if (stationary && (x or y or z) == 0) ACCEL_COUNTS_PER_G.toInt() else z)
+        put16(out, at + 6, if (stationary) 0 else imuValue(sample.roll, GYRO_COUNTS_PER_DPS))
+        put16(out, at + 8, if (stationary) 0 else imuValue(-sample.pitch, GYRO_COUNTS_PER_DPS))
+        put16(out, at + 10, if (stationary) 0 else imuValue(sample.yaw, GYRO_COUNTS_PER_DPS))
     }
 
     private fun imuValue(value: Float, scale: Float) =

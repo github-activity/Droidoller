@@ -269,7 +269,6 @@ class MotionSensors(
     override fun onSensorChanged(event: SensorEvent) {
         if (!active) return
         val values = event.values
-        val rotation = rotation()
         when (event.sensor.type) {
             Sensor.TYPE_GYROSCOPE -> {
                 val micros = event.timestamp / 1_000
@@ -281,10 +280,9 @@ class MotionSensors(
                 if (!raw.isFinite || micros <= gyroMicros) return
                 gyroMicros = micros
                 angularVelocity = gyroFilter.sample(raw, micros, config.gyroSensitivity, config.gyroSmoothingMillis)
-                if (bluetoothMotion && accelerationMicros > 0 &&
-                    kotlin.math.abs(micros - accelerationMicros) <= 50_000L) {
-                    // Sample Bluetooth aim on the gyro clock and pair it with recent acceleration.
-                    publishMotion(micros, rotation, bluetooth = true)
+                if (bluetoothMotion && accelerationMicros > 0) {
+                    // Keep aim at the gyro cadence if the independent accelerometer delivers late.
+                    publishMotion(micros, bluetooth = true)
                 }
             }
             Sensor.TYPE_ACCELEROMETER -> {
@@ -293,20 +291,21 @@ class MotionSensors(
                     !values[0].isFinite() || !values[1].isFinite() || !values[2].isFinite()) return
                 accelerationMicros = timestamp
                 for (axis in acceleration.indices) acceleration[axis] = values[axis] / SensorManager.GRAVITY_EARTH
-                if (!bluetoothMotion) publishMotion(timestamp, rotation, bluetooth = false)
+                if (!bluetoothMotion) publishMotion(timestamp, bluetooth = false)
             }
             Sensor.TYPE_GAME_ROTATION_VECTOR, Sensor.TYPE_ROTATION_VECTOR -> {
                 SensorManager.getRotationMatrixFromVector(matrix, values)
-                updateTilt(matrix[6], matrix[7], rotation)
+                updateTilt(matrix[6], matrix[7], rotation())
             }
             Sensor.TYPE_GRAVITY -> updateTilt(values[0] / SensorManager.GRAVITY_EARTH,
-                values[1] / SensorManager.GRAVITY_EARTH, rotation)
+                values[1] / SensorManager.GRAVITY_EARTH, rotation())
         }
     }
 
-    private fun publishMotion(micros: Long, rotation: Int, bluetooth: Boolean) {
+    private fun publishMotion(micros: Long, bluetooth: Boolean) {
         if (micros <= lastTimestamp) return
         lastTimestamp = micros
+        val rotation = rotation()
         val (x, y, z) = if (gyroMicros > 0 && kotlin.math.abs(micros - gyroMicros) <= 50_000L) angularVelocity
         else GyroVector()
         input.sensor(MotionSample(micros,

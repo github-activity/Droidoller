@@ -59,14 +59,31 @@ class SwitchHidTest {
         )
         assertArrayEquals(expected, hid.input(0x30, active, 5, 26)!!.copyOfRange(12, 48))
         assertArrayEquals(hid.input(0x3f, state, 5, 26)!!.copyOf(), hid.input(0x3f, active, 5, 26))
-        assertTrue(hid.input(0x30, active, 5, 76)!!.drop(12).all { it == 0.toByte() })
         assertArrayEquals(expected, hid.input(0x30, active, 5, 30)!!.copyOfRange(12, 48))
-        assertTrue(hid.input(0x30, state, 5, 30)!!.drop(12).all { it == 0.toByte() })
         assertEquals(0, command(0x40, 9).reply!![12].toInt())
         assertTrue(hid.streamsMotion)
         command(0x40, 0)
         assertFalse(hid.streamsMotion)
         assertTrue(hid.input(0x30, active, 5, 30)!!.drop(12).all { it == 0.toByte() })
+    }
+
+    @Test fun staleOrClearedMotionStopsGyroWithAnAccelerometerSample() {
+        command(0x03, 0x30)
+        command(0x40, 1)
+        val upright = MotionSample(25_000, ay = 0f, az = -1f, pitch = 30f)
+        val active = state.copy(bluetoothMotion = MotionHistory(upright))
+        val rest = bytes(0, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+        assertTrue(hid.input(0x30, state, 5, 10)!!.drop(12).all { it == 0.toByte() })
+        assertNotEquals(0, hid.input(0x30, active, 5, 25)!![20].toInt())
+        assertArrayEquals(rest + rest + rest, hid.input(0x30, active, 5, 76)!!.copyOfRange(12, 48))
+        repeat(3) { index ->
+            val now = 92L + index * 16L
+            assertArrayEquals(rest + rest + rest, hid.input(0x30, state, 5, now)!!.copyOfRange(12, 48))
+        }
+        assertTrue(hid.input(0x30, state, 5, 140)!!.drop(12).all { it == 0.toByte() })
+        val resumed = active.copy(bluetoothMotion = MotionHistory(upright.copy(micros = 150_000)))
+        assertNotEquals(0, hid.input(0x30, resumed, 5, 150)!![20].toInt())
+        assertArrayEquals(rest + rest + rest, hid.input(0x30, state, 5, 166)!!.copyOfRange(12, 48))
     }
 
     @Test fun imuCalibrationMatchesTheSensorUnits() {
