@@ -11,16 +11,28 @@ class SwitchHid(private val serial: ByteArray) {
     private val reply = ByteArray(49)
     private var lights = 0
     private var vibration = false
+    private var imuEnabled = false
     var inputId = SIMPLE
         private set
+    val streamsMotion get() = inputId == FULL && imuEnabled
 
     init { require(serial.size == 6) }
 
     data class HostResult(val rumble: Int? = null, val reply: ByteArray? = null, val mixedRumble: Int? = rumble)
 
-    fun input(id: Int, state: PadState, battery: Int, nowMillis: Long): ByteArray? = when (id) {
+    fun input(
+        id: Int, state: PadState, battery: Int, nowMillis: Long, nowMicros: Long = nowMillis * 1_000,
+    ): ByteArray? = when (id) {
         SIMPLE -> simple.apply { writeSimple(this, state) }
-        FULL -> full.apply { writeState(this, state, battery, nowMillis) }
+        FULL -> full.apply {
+            writeState(this, state, battery, nowMillis)
+            val motion = state.bluetoothMotion
+            if (imuEnabled && motion != null && nowMicros - motion.newest.micros in 0L..50_000L) {
+                writeImu(this, 12, motion.newest)
+                writeImu(this, 24, motion.previous)
+                writeImu(this, 36, motion.oldest)
+            } else fill(0, fromIndex = 12)
+        }
         else -> null
     }
 
@@ -60,7 +72,11 @@ class SwitchHid(private val serial: ByteArray) {
                 0xb0
             }
             0x38 -> if (arg != null) 0x80 else 0 // Home LED
-            0x40, 0x41 -> if (arg != null) 0x80 else 0 // IMU setup, samples are zero
+            0x40 -> if (arg == 0 || arg == 1) {
+                imuEnabled = arg == 1
+                0x80
+            } else 0
+            0x41 -> if (arg != null) 0x80 else 0 // Virtual sensor uses the factory calibration scales.
             0x48 -> if (arg == 0 || arg == 1) {
                 vibration = arg == 1
                 0x80
@@ -86,6 +102,7 @@ class SwitchHid(private val serial: ByteArray) {
         for (i in 0 until count) {
             val offset = address.toInt() + i
             reply[19 + i] = when (offset) {
+                in 0x6020..0x6037 -> imuCalibration[offset - 0x6020]
                 in 0x603d..0x604e -> stickCalibration[offset - 0x603d]
                 in 0x6050..0x605b -> colors[(offset - 0x6050) / 3]
                 else -> 0xff.toByte()
@@ -125,9 +142,22 @@ class SwitchHid(private val serial: ByteArray) {
 
     private fun axis16(out: ByteArray, at: Int, axis: Float) {
         val value = ((axis.coerceIn(-1f, 1f) + 1f) * 32767.5f).roundToInt()
-        out[at] = value.toByte()
-        out[at + 1] = (value shr 8).toByte()
+        put16(out, at, value)
     }
+
+    private fun writeImu(out: ByteArray, at: Int, sample: MotionSample) {
+        // Convert DSU screen coordinates to Pro Controller X toward the triggers,
+        // Y toward the left, and Z out of the face.
+        put16(out, at, imuValue(-sample.az, ACCEL_COUNTS_PER_G))
+        put16(out, at + 2, imuValue(-sample.ax, ACCEL_COUNTS_PER_G))
+        put16(out, at + 4, imuValue(-sample.ay, ACCEL_COUNTS_PER_G))
+        put16(out, at + 6, imuValue(sample.roll, GYRO_COUNTS_PER_DPS))
+        put16(out, at + 8, imuValue(-sample.pitch, GYRO_COUNTS_PER_DPS))
+        put16(out, at + 10, imuValue(sample.yaw, GYRO_COUNTS_PER_DPS))
+    }
+
+    private fun imuValue(value: Float, scale: Float) =
+        if (value.isFinite()) (value * scale).coerceIn(-32768f, 32767f).roundToInt() else 0
 
     private fun axis12(value: Float) = CENTER + (value.coerceIn(-1f, 1f) * THROW).roundToInt()
 
@@ -139,6 +169,10 @@ class SwitchHid(private val serial: ByteArray) {
         const val RUMBLE = 0x10
         private const val CENTER = 2048
         private const val THROW = 1792
+        private const val ACCEL_CALIBRATION = 16384
+        private const val GYRO_CALIBRATION = 13371
+        private const val ACCEL_COUNTS_PER_G = ACCEL_CALIBRATION / 4f
+        private const val GYRO_COUNTS_PER_DPS = GYRO_CALIBRATION / 936f
         private val hat = byteArrayOf(7, 0, 1, 6, 8, 2, 5, 4, 3)
         private val simpleButtons = arrayOf(Button.SOUTH, Button.EAST, Button.WEST, Button.NORTH,
             Button.L, Button.R, Button.ZL, Button.ZR)
@@ -159,6 +193,12 @@ class SwitchHid(private val serial: ByteArray) {
             pair12(this, 15, THROW, THROW)
         }
         private val colors = byteArrayOf(0x29, 0x12, 0x29, 0x29)
+        private val imuCalibration = ByteArray(24).apply {
+            for (axis in 0..2) {
+                put16(this, 6 + axis * 2, ACCEL_CALIBRATION)
+                put16(this, 18 + axis * 2, GYRO_CALIBRATION)
+            }
+        }
 
         // Standard HID gamepad controls for simple reports; vendor reports for the Switch driver.
         fun descriptor() = intArrayOf(
@@ -190,6 +230,11 @@ class SwitchHid(private val serial: ByteArray) {
             out[at] = x.toByte()
             out[at + 1] = ((x shr 8) or (y shl 4)).toByte()
             out[at + 2] = (y shr 4).toByte()
+        }
+
+        private fun put16(out: ByteArray, at: Int, value: Int) {
+            out[at] = value.toByte()
+            out[at + 1] = (value shr 8).toByte()
         }
 
         private val amplitudes = IntArray(128) { code ->

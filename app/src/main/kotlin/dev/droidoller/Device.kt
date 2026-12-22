@@ -172,14 +172,21 @@ class MotionSensors(
     private var gy = 0f
     private var gz = 0f
     private var lastTimestamp = 0L
+    private var gyroTimestamp = 0L
     private var active = false
     private var calibrationPreview = false
+    private var bluetoothTransport = false
+    private var bluetoothMotion = false
 
-    fun configure(profile: Profile, enabled: Boolean, calibrationPreview: Boolean = false) {
+    fun configure(profile: Profile, enabled: Boolean, calibrationPreview: Boolean = false, bluetooth: Boolean = false) {
+        val streamBluetooth = bluetooth && fullMotion && profile.motion.mode.native && !calibrationPreview
         if (profileId == profile.id && config == profile.motion && active == enabled &&
-            this.calibrationPreview == calibrationPreview) return
+            this.calibrationPreview == calibrationPreview && bluetoothTransport == bluetooth) return
         this.calibrationPreview = calibrationPreview
+        bluetoothTransport = bluetooth
+        bluetoothMotion = streamBluetooth
         manager.unregisterListener(this)
+        input.clearBluetoothMotion()
         config = profile.motion
         profileId = profile.id
         active = enabled
@@ -189,11 +196,13 @@ class MotionSensors(
         gx = 0f
         gy = 0f
         gz = 0f
+        gyroTimestamp = 0L
         input.tilt(0f)
         if (!enabled) return
-        if (config.mode.native && !calibrationPreview) {
-            accel?.let { manager.registerListener(this, it, 8_000) }
-            gyro?.let { manager.registerListener(this, it, 8_000) }
+        if (config.mode.native && !calibrationPreview && (!bluetooth || streamBluetooth)) {
+            val period = if (streamBluetooth) 5_000 else 8_000
+            accel?.let { manager.registerListener(this, it, period) }
+            gyro?.let { manager.registerListener(this, it, period) }
         }
         if (config.mode.tilt) (vector ?: gravity)?.let { manager.registerListener(this, it, 16_000) }
     }
@@ -220,6 +229,7 @@ class MotionSensors(
         val rotation = rotation()
         when (event.sensor.type) {
             Sensor.TYPE_GYROSCOPE -> {
+                gyroTimestamp = event.timestamp / 1_000
                 gx = screenX(values[0], values[1], rotation) * RAD_TO_DEG
                 gy = screenY(values[0], values[1], rotation) * RAD_TO_DEG
                 gz = values[2] * RAD_TO_DEG
@@ -229,8 +239,11 @@ class MotionSensors(
                 if (timestamp <= lastTimestamp) return
                 lastTimestamp = timestamp
                 val g = SensorManager.GRAVITY_EARTH
+                val gyroReady = !bluetoothMotion || gyroTimestamp > 0 && kotlin.math.abs(timestamp - gyroTimestamp) <= 50_000
                 input.sensor(MotionSample(timestamp, screenX(values[0], values[1], rotation) / g,
-                    -values[2] / g, -screenY(values[0], values[1], rotation) / g, gx, gz, gy))
+                    -values[2] / g, -screenY(values[0], values[1], rotation) / g,
+                    if (gyroReady) gx else 0f, if (gyroReady) gz else 0f, if (gyroReady) gy else 0f),
+                    bluetooth = bluetoothMotion)
             }
             Sensor.TYPE_GAME_ROTATION_VECTOR, Sensor.TYPE_ROTATION_VECTOR -> {
                 SensorManager.getRotationMatrixFromVector(matrix, values)

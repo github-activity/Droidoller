@@ -931,12 +931,23 @@ internal fun Toggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit
 }
 
 @Composable
-internal fun <T> Choice(label: String, value: T, values: List<T>, names: (T) -> String, onChange: (T) -> Unit) {
+internal fun <T> Choice(
+    label: String, value: T, values: List<T>, names: (T) -> String,
+    onHelp: (() -> Unit)? = null, onChange: (T) -> Unit,
+) {
     var expanded by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f))
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f, fill = false))
+            if (onHelp != null) {
+                IconButton(onClick = onHelp, modifier = Modifier.size(40.dp)) {
+                    Icon(painterResource(R.drawable.ic_info), "About ${label.lowercase()}",
+                        Modifier.size(18.dp), tint = Accent)
+                }
+            }
+        }
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
             OutlinedButton(
                 onClick = { expanded = true },

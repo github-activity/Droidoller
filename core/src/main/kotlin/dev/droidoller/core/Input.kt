@@ -33,6 +33,7 @@ class InputState(
     private val pressureValues = IntArray(12)
     private val axes = FloatArray(4)
     private var motion = MotionSample()
+    private var bluetoothMotion: MotionHistory? = null
     private var tilt = 0f
     private var sequence = 0L
     private var inFrame = false
@@ -157,11 +158,21 @@ class InputState(
         if (button != null || stick != null) changed()
     }
 
-    fun sensor(sample: MotionSample) {
+    fun sensor(sample: MotionSample, bluetooth: Boolean = false) {
         if (sample.micros >= motion.micros) {
             motion = sample
-            if (inFrame) dirty = true else snapshot = snapshot.copy(motion = sample)
+            val previous = bluetoothMotion?.takeIf { sample.micros - it.newest.micros in 1L..50_000L }
+            bluetoothMotion = if (bluetooth) {
+                MotionHistory(sample, previous?.newest ?: sample, previous?.previous ?: sample)
+            } else null
+            if (inFrame) dirty = true else snapshot = snapshot.copy(motion = sample, bluetoothMotion = bluetoothMotion)
         }
+    }
+
+    fun clearBluetoothMotion() {
+        if (bluetoothMotion == null) return
+        bluetoothMotion = null
+        if (inFrame) dirty = true else snapshot = snapshot.copy(bluetoothMotion = null)
     }
 
     fun tilt(value: Float) {
@@ -182,6 +193,7 @@ class InputState(
         combinedOutput = Vec()
         tilt = 0f
         motion = MotionSample(micros = motion.micros)
+        bluetoothMotion = null
         if (snapshot.touchEventMillis >= 0) snapshot = snapshot.copy(touchEventMillis = -1)
         changed()
     }
@@ -254,7 +266,7 @@ class InputState(
             previous.lx == axes[0] && previous.ly == axes[1] && previous.rx == axes[2] && previous.ry == axes[3]) {
             time = previous.touchEventMillis
         }
-        snapshot = PadState(outgoing, axes[0], axes[1], axes[2], axes[3], pressures, motion, time)
+        snapshot = PadState(outgoing, axes[0], axes[1], axes[2], axes[3], pressures, motion, time, bluetoothMotion)
         if (changedButtons) onButtonsChanged(outgoing)
     }
 

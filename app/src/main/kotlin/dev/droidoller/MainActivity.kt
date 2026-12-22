@@ -44,7 +44,6 @@ import dev.droidoller.core.StickCue
 import dev.droidoller.core.Identity
 import dev.droidoller.core.InputState
 import dev.droidoller.core.MacroScheduler
-import dev.droidoller.core.MotionMode
 import dev.droidoller.core.PointerRouter
 import dev.droidoller.core.Profile
 import dev.droidoller.core.ServerState
@@ -1035,13 +1034,9 @@ class MainActivity : ComponentActivity() {
             motion.configure(draft, resumed, calibrationPreview = true)
             return
         }
-        val current = profile
-        val motionProfile = if (bluetoothMode && current.motion.mode.native && screen != Screen.DIAGNOSTICS) {
-            val mode = if (current.motion.mode.tilt) MotionMode.TILT else MotionMode.DISABLED
-            current.copy(motion = current.motion.copy(mode = mode))
-        } else current
-        motion.configure(motionProfile, resumed && hasWindowFocus() &&
-            (screen == Screen.GAME && gameTransportReady || screen == Screen.DIAGNOSTICS))
+        motion.configure(profile, resumed && hasWindowFocus() &&
+            (screen == Screen.GAME && gameTransportReady || screen == Screen.DIAGNOSTICS),
+            bluetooth = bluetoothMode && screen == Screen.GAME)
     }
 
     private fun updateWindow() {

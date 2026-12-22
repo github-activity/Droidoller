@@ -114,6 +114,15 @@ Macros save with the profile and are included in its JSON export. Leaving gamepl
 
 ### Motion and tilt calibration
 
-Open **Edit layout → Settings → Motion**. Choose **Disabled**, **Native DSU**, **Tilt steering**, or **Native and tilt**, then save the profile. Tilt steering uses the rotation vector or fused gravity sensor to measure rotation relative to gravity in screen coordinates. Hold the phone reasonably upright. Choose **Start calibration**, hold your comfortable neutral position, then choose **Save neutral**. The game toolbar also offers **Calibrate tilt** when tilt is enabled. **Reset neutral** restores the default upright reference. Neutral calibration is saved locally when you choose **Save neutral** and is specific to the phone and profile.
+Open **Edit layout → Settings → Motion** and tap the information icon beside **Motion mode** to compare the options. Save the profile after changing modes.
 
-Adjust the tilt axis, angular range, gain, deadzone, smoothing and inversion for the selected profile. Native DSU motion uses the accelerometer in g and gyroscope in degrees per second. The app remaps Android coordinates into the current landscape orientation before serializing DSU motion. Flat, face-up neutral corresponds to DSU acceleration `(0, -1, 0)`. The accelerometer timestamp uses Android’s monotonic sensor clock and only advances on new accelerometer samples.
+| Mode | What the host receives |
+| --- | --- |
+| Disabled | Buttons and sticks with motion turned off. |
+| Native motion | Gyroscope and accelerometer data. Use this for games with gyro aiming. Wi-Fi hosts need DSU motion support. Bluetooth hosts need to enable motion in the full Switch-style report. |
+| Tilt steering | Phone tilt mapped to one stick axis over Bluetooth or Wi-Fi DSU. |
+| Native and tilt | Native motion and tilt-to-stick together. |
+
+For tilt steering, hold the phone reasonably upright. Choose **Start calibration**, hold your comfortable neutral position, then choose **Save neutral**. The game toolbar also offers **Calibrate tilt** when tilt is enabled. **Reset neutral** restores the default upright reference. Calibration is saved on this phone for the selected profile. Adjust the tilt axis, angular range, gain, deadzone, smoothing and inversion in the editor.
+
+Droidoller remaps sensors for the current landscape orientation. DSU motion uses acceleration in g and angular velocity in degrees per second. A flat, face-up phone reports DSU acceleration around `(0, -1, 0)`. Bluetooth full reports pack the three most recent samples using Switch Pro Controller axes and factory calibration units. Direct Bluetooth gyro support depends on the host recognizing and enabling those reports. A physical Switch 2 and NX2Apple still need compatibility testing.

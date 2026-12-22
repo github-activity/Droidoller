@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -378,6 +379,7 @@ private fun MotionInspector(
     activity: MainActivity, draft: Profile, update: (MotionConfig, Boolean) -> Unit, finish: () -> Unit,
 ) {
     val motion = draft.motion
+    var showMotionHelp by rememberSaveable { mutableStateOf(false) }
     var calibrating by remember { mutableStateOf(false) }
     var calibrationStatus by remember { mutableStateOf<String?>(null) }
     if (calibrating && motion.mode.tilt) {
@@ -390,16 +392,22 @@ private fun MotionInspector(
         Choice("Motion mode", motion.mode, MotionMode.entries, {
             when (it) {
                 MotionMode.DISABLED -> "Disabled"
-                MotionMode.NATIVE -> "Native DSU"
+                MotionMode.NATIVE -> "Native motion"
                 MotionMode.TILT -> "Tilt steering"
                 MotionMode.BOTH -> "Native and tilt"
             }
-        }) {
+        }, onHelp = { showMotionHelp = !showMotionHelp }) {
             if (!it.tilt) {
                 calibrating = false
                 calibrationStatus = null
             }
             update(motion.copy(mode = it), false)
+        }
+        if (showMotionHelp) {
+            Hint("Disabled · Turns off motion input.")
+            Hint("Native motion · Sends gyro and accelerometer data to games or emulators that accept Wi-Fi DSU or Switch-style Bluetooth motion. Use it for gyro aiming.")
+            Hint("Tilt steering · Maps phone tilt to one stick axis over Bluetooth or Wi-Fi DSU.")
+            Hint("Native and tilt · Sends motion data and tilt-to-stick input together.")
         }
         if (motion.mode.native && !activity.motion.fullMotion) {
             Hint("Full native motion requires an accelerometer and gyroscope.")

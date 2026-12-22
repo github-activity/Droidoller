@@ -42,6 +42,42 @@ class SwitchHidTest {
         assertEquals(6, command(0x31).reply!![14].toInt())
     }
 
+    @Test fun fullReportsCarryThreeSignedImuSamplesInProControllerCoordinates() {
+        command(0x03, 0x30)
+        val newest = MotionSample(25_000, ax = .25f, ay = -1f, az = .5f, pitch = 936f, yaw = -936f, roll = 936f)
+        val previous = MotionSample(20_000, ax = 1f, ay = 0f)
+        val oldest = MotionSample(15_000, ay = 0f, az = -1f)
+        val active = state.copy(bluetoothMotion = MotionHistory(newest, previous, oldest))
+        assertTrue(hid.input(0x30, active, 5, 26)!!.drop(12).all { it == 0.toByte() })
+        assertEquals(0x80, command(0x40, 1).reply!![12].toInt() and 0xff)
+        assertTrue(hid.streamsMotion)
+        // Factory calibration produces 4096 counts/g and 13371 counts per 936 degrees/s.
+        val expected = bytes(
+            0, 0xf8, 0, 0xfc, 0, 0x10, 0x3b, 0x34, 0xc5, 0xcb, 0xc5, 0xcb,
+            0, 0, 0, 0xf0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        )
+        assertArrayEquals(expected, hid.input(0x30, active, 5, 26)!!.copyOfRange(12, 48))
+        assertArrayEquals(hid.input(0x3f, state, 5, 26)!!.copyOf(), hid.input(0x3f, active, 5, 26))
+        assertTrue(hid.input(0x30, active, 5, 76)!!.drop(12).all { it == 0.toByte() })
+        assertArrayEquals(expected, hid.input(0x30, active, 5, 30)!!.copyOfRange(12, 48))
+        assertTrue(hid.input(0x30, state, 5, 30)!!.drop(12).all { it == 0.toByte() })
+        assertEquals(0, command(0x40, 9).reply!![12].toInt())
+        assertTrue(hid.streamsMotion)
+        command(0x40, 0)
+        assertFalse(hid.streamsMotion)
+        assertTrue(hid.input(0x30, active, 5, 30)!!.drop(12).all { it == 0.toByte() })
+    }
+
+    @Test fun imuCalibrationMatchesTheSensorUnits() {
+        val factory = command(0x10, 0x20, 0x60, 0, 0, 24).reply!!
+        assertEquals(0x90, factory[12].toInt() and 0xff)
+        assertArrayEquals(bytes(0, 0, 0, 0, 0, 0, 0, 0x40, 0, 0x40, 0, 0x40,
+            0, 0, 0, 0, 0, 0, 0x3b, 0x34, 0x3b, 0x34, 0x3b, 0x34), factory.copyOfRange(19, 43))
+        val user = command(0x10, 0x26, 0x80, 0, 0, 2).reply!!
+        assertArrayEquals(bytes(0xff, 0xff), user.copyOfRange(19, 21))
+    }
+
     @Test fun rumbleIsDecodedFromEitherMotorBandAndStopsOnNeutralOrDisable() {
         val strongHigh = bytes(0x00, 0xc9, 0x40, 0x40)
         val moderateLow = bytes(0x00, 0x01, 0xc0, 0x52)

@@ -85,12 +85,19 @@ data class MotionSample(
     val pitch: Float = 0f, val yaw: Float = 0f, val roll: Float = 0f,
 )
 
+data class MotionHistory(
+    val newest: MotionSample,
+    val previous: MotionSample = newest,
+    val oldest: MotionSample = previous,
+)
+
 data class PadState(
     val buttons: Int = 0,
     val lx: Float = 0f, val ly: Float = 0f, val rx: Float = 0f, val ry: Float = 0f,
     val pressures: Pressures = Pressures.NONE,
     val motion: MotionSample = MotionSample(),
     val touchEventMillis: Long = -1,
+    val bluetoothMotion: MotionHistory? = null,
 ) {
     fun pressed(button: Button) = buttons and button.bit != 0
     operator fun get(axis: Axis) = when (axis) {

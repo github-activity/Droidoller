@@ -357,4 +357,27 @@ class InputTest {
         assertEquals(-1f, MotionConfig(inverted = true).steering(60f), TOLERANCE)
         assertEquals(0f, MotionConfig().steering(2f), TOLERANCE)
     }
+
+    @Test fun bluetoothMotionHistoryFollowsSamplesAndClearsAcrossInputSessions() {
+        val input = InputState(Presets.baseline("tilt"))
+        val first = MotionSample(1_000, yaw = 1f)
+        val second = MotionSample(6_000, yaw = 2f)
+        val third = MotionSample(11_000, yaw = 3f)
+        input.sensor(first, bluetooth = true)
+        input.sensor(second, bluetooth = true)
+        input.sensor(third, bluetooth = true)
+        input.sensor(second, bluetooth = true)
+        assertEquals(MotionHistory(third, second, first), input.snapshot.bluetoothMotion)
+        input.clearBluetoothMotion()
+        assertNull(input.snapshot.bluetoothMotion)
+        assertEquals(third, input.snapshot.motion)
+        val resumed = MotionSample(70_000, yaw = 4f)
+        input.sensor(resumed, bluetooth = true)
+        assertEquals(MotionHistory(resumed), input.snapshot.bluetoothMotion)
+        input.clear()
+        assertNull(input.snapshot.bluetoothMotion)
+        assertEquals(resumed.micros, input.snapshot.motion.micros)
+        input.sensor(MotionSample(80_000))
+        assertNull(input.snapshot.bluetoothMotion)
+    }
 }

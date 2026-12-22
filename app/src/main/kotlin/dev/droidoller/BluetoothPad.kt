@@ -180,7 +180,7 @@ internal class BluetoothPad(
         }
     }
 
-    fun flushInput() = enqueue { session?.sendInput() }
+    fun flushInput() = enqueue { session?.sendInput(immediate = true) }
 
     fun stop(keepLastError: Boolean = false) = enqueue { shutdown(keepLastError) }
 
@@ -655,19 +655,24 @@ internal class BluetoothPad(
             queue.postDelayed(connectionTimeout, 12_000)
         }
 
-        fun sendInput() {
+        fun sendInput(immediate: Boolean = false) {
             val peer = device ?: return
             if (!reportProtocol) return
             val id = codec.inputId
             val state = padState()
-            val report = codec.input(id, state, battery(), SystemClock.uptimeMillis()) ?: return
+            // Hosts time the three IMU samples from the report cadence. Avoid replaying
+            // them in extra reports triggered by button presses between ticks.
+            if (immediate && codec.streamsMotion && state.bluetoothMotion != null) return
+            val report = codec.input(id, state, battery(), SystemClock.uptimeMillis(),
+                SystemClock.elapsedRealtimeNanos() / 1_000) ?: return
             if (hid?.sendReport(peer, id, report) == true && state.touchEventMillis >= 0) handoff.sent(state)
         }
 
         override fun onGetReport(peer: BluetoothDevice, type: Byte, id: Byte, size: Int) = current {
             if (device != peer) return@current
             val report = if (type == BluetoothHidDevice.REPORT_TYPE_INPUT)
-                codec.input(id.toInt() and 0xff, padState(), battery(), SystemClock.uptimeMillis()) else null
+                codec.input(id.toInt() and 0xff, padState(), battery(), SystemClock.uptimeMillis(),
+                    SystemClock.elapsedRealtimeNanos() / 1_000) else null
             if (report != null) hid?.replyReport(peer, type, id, report)
             else hid?.reportError(peer, BluetoothHidDevice.ERROR_RSP_INVALID_RPT_ID)
         }
