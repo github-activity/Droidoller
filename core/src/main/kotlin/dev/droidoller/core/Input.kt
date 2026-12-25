@@ -398,7 +398,8 @@ class PointerRouter(private val input: InputState, scheduler: MacroScheduler) {
         val touch = touches[id] ?: return null
         if (touch.rolling) return roll(touch, rollTargets(x, y, touch.primary), pressure)
         val entered = update(touch, screenX, screenY, pressure)
-        if (input.profile.swipeButtons && touch.control.isMomentaryButton()) {
+        if (touch.control.kind == ControlKind.THUMB_REST ||
+            (input.profile.swipeButtons && touch.control.isMomentaryButton())) {
             return swipe(touch, x, y, pressure)
         }
         return entered
@@ -539,6 +540,7 @@ class PointerRouter(private val input: InputState, scheduler: MacroScheduler) {
                 }
             }
             ControlKind.BUTTON -> pressButton(control.id, control, pressure, entering)
+            ControlKind.THUMB_REST -> Unit
             ControlKind.DPAD -> {
                 val dx = (x - touch.origin.x) / touch.radius
                 val dy = (touch.origin.y - y) / touch.radius

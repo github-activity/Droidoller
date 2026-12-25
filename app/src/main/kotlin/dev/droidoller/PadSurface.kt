@@ -163,6 +163,7 @@ class PadSurface(context: Context) : View(context) {
                     else -> held and control.button.bit != 0
                 }
                 ControlKind.DPAD -> held and DPAD_MASK != 0
+                ControlKind.THUMB_REST -> playingRouter?.isHeld(control.id) == true
                 else -> false
             }
             val fade = pressedAmount(control, pressed, now)
@@ -173,6 +174,7 @@ class PadSurface(context: Context) : View(context) {
             ) else -1
             when (control.kind) {
                 ControlKind.BUTTON -> drawButton(canvas, bounds, control, layout, fade)
+                ControlKind.THUMB_REST -> drawThumbRest(canvas, bounds, control, fade)
                 ControlKind.STICK -> drawStick(canvas, bounds, control, raw, drawX, drawY, fade)
                 ControlKind.DPAD -> drawDpad(canvas, bounds, control, held)
             }
@@ -251,6 +253,19 @@ class PadSurface(context: Context) : View(context) {
         } else {
             text(canvas, label, b.x, b.y - vertical * .23f, r * if (compact) .57f else .40f, ink, horizontal * 1.62f)
             text(canvas, volume, b.x, b.y + vertical * .42f, r * .24f, ink, horizontal * 1.48f)
+        }
+    }
+
+    private fun drawThumbRest(canvas: Canvas, b: ControlBounds, control: Control, fade: Float) {
+        val radius = b.radius * (.90f - fade * .035f)
+        circle(canvas, b.x, b.y, radius, blend(control.color, ACCENT, fade * .18f))
+        circle(canvas, b.x, b.y, radius, blend(EDGE, ACCENT, fade * .55f), density)
+        if (control.label.isBlank()) {
+            for (dot in -1..1) {
+                circle(canvas, b.x + dot * radius * .22f, b.y, radius * .05f, blend(EDGE, ACCENT, .42f))
+            }
+        } else {
+            text(canvas, control.label, b.x, b.y, radius * .42f, TEXT, radius * 1.65f)
         }
     }
 

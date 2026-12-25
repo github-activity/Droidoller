@@ -64,6 +64,14 @@ class ConfigurationTest {
         assertEquals("", Configuration.import(Configuration.export(stock.copy(description = ""))).description)
     }
 
+    @Test fun thumbRestSurvivesSavingAndSharingAsItsOwnControlKind() {
+        val rest = Control("rest", ControlKind.THUMB_REST, .85f, .55f, .08f, "Rest", opacity = .7f)
+        val profile = Configuration.createProfile("Thumb rest").copy(controls = listOf(rest))
+        assertEquals(profile, Configuration.loadProfiles(Configuration.saveProfiles(listOf(profile))).single())
+        assertEquals(rest, Configuration.import(Configuration.export(profile)).controls.single())
+        assertEquals(HapticStyle.OFF, rest.hapticStyle())
+    }
+
     @Test fun persistsGyroTuningAndDefaultsOlderProfilesToUnfilteredMotion() {
         val older = Configuration.import(Configuration.export(Presets.default))
         assertEquals(1f, older.motion.gyroSensitivity, 0f)

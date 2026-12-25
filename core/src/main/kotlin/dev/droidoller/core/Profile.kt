@@ -68,7 +68,7 @@ data class Control(
     }
 
     fun hapticStyle(): HapticStyle = when {
-        kind == ControlKind.STICK -> HapticStyle.OFF
+        kind == ControlKind.STICK || kind == ControlKind.THUMB_REST -> HapticStyle.OFF
         haptic != HapticStyle.AUTO -> haptic
         kind == ControlKind.DPAD -> HapticStyle.ROCKER
         else -> HapticStyle.forButton(button)

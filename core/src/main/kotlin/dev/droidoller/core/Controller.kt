@@ -30,7 +30,7 @@ enum class Labels { NINTENDO, XBOX, CUSTOM }
 enum class Axis { LX, LY, RX, RY, NONE }
 enum class Curve(val exponent: Float) { LINEAR(1f), SOFT(1.6f), PRECISE(2f) }
 enum class Shape { CIRCLE, SQUARE }
-enum class ControlKind { BUTTON, STICK, DPAD }
+enum class ControlKind { BUTTON, STICK, DPAD, THUMB_REST }
 enum class MotionMode(val native: Boolean, val tilt: Boolean) {
     DISABLED(false, false), NATIVE(true, false), TILT(false, true), BOTH(true, true)
 }

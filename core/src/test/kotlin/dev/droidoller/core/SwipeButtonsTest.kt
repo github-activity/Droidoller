@@ -110,4 +110,39 @@ class SwipeButtonsTest {
         assertEquals(b, router.move(1, b.x * 700, b.y * 350, 1f, offsetX = 17f, offsetY = 45f))
         requireButtons(Button.EAST, Button.SOUTH)
     }
+
+    @Test fun thumbRestProvidesANeutralSwipeOriginInEveryGestureMode() {
+        val rest = Control("rest", ControlKind.THUMB_REST, .82f, .72f, .09f)
+        for ((swipe, roll) in listOf(true to false, false to true, false to false)) {
+            router.setProfile(profile.copy(controls = profile.controls + rest, swipeButtons = swipe, rollButtons = roll))
+            assertEquals(rest, down(1, rest))
+            assertTrue(router.isTracking(1))
+            assertEquals(PadState(), input.snapshot)
+
+            assertEquals(b, slide(1, b))
+            requireButtons(Button.SOUTH)
+            slide(1, rest)
+            requireButtons()
+            assertEquals(r, slide(1, r, .5f))
+            requireButtons(Button.R)
+            assertEquals(127, input.snapshot.pressures[Pressures.buttons.indexOf(Button.R)])
+
+            router.up(1)
+            assertFalse(router.isTracking(1))
+            assertEquals(PadState(), input.snapshot)
+        }
+    }
+
+    @Test fun cancellingAThumbRestSwipeKeepsAnotherFingerOnTheSameButtonActive() {
+        val rest = Control("rest", ControlKind.THUMB_REST, .82f, .72f, .09f)
+        router.setProfile(profile.copy(controls = profile.controls + rest))
+        down(1, rest)
+        slide(1, r, .4f)
+        down(2, r, .8f)
+        router.cancelPointer(1)
+        requireButtons(Button.R)
+        assertEquals(204, input.snapshot.pressures[Pressures.buttons.indexOf(Button.R)])
+        router.up(2)
+        assertEquals(PadState(), input.snapshot)
+    }
 }

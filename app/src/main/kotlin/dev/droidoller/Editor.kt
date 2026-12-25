@@ -204,7 +204,11 @@ internal fun Editor(activity: MainActivity) {
         }
         val id = Configuration.newId()
         val control = if (copied == null) {
-            Control(id, kind, .5f, .5f, if (kind == ControlKind.BUTTON) .10f else .145f)
+            val size = when (kind) {
+                ControlKind.BUTTON, ControlKind.THUMB_REST -> .10f
+                ControlKind.STICK, ControlKind.DPAD -> .145f
+            }
+            Control(id, kind, .5f, .5f, size)
         } else copied.copy(id = id, x = (copied.x + .045f).coerceAtMost(1f), y = (copied.y + .05f).coerceAtMost(1f))
         history.edit(profile.copy(controls = profile.controls + control))
         selected = id
@@ -323,6 +327,12 @@ internal fun Editor(activity: MainActivity) {
                                             inspectorOpen = false
                                         }) {
                                             Text("+ D-pad")
+                                        }
+                                        TextButton(onClick = {
+                                            addControl(ControlKind.THUMB_REST)
+                                            inspectorOpen = false
+                                        }) {
+                                            Text("+ Thumb rest")
                                         }
                                         TextButton(onClick = {
                                             history.edit(history.current.copy(
@@ -502,6 +512,9 @@ private fun ControlInspector(
         ButtonActions(c, profile) { update(it, false) }
     }
     PanelGroup(c.label.ifBlank { c.kind.display() }) {
+        if (c.kind == ControlKind.THUMB_REST) {
+            Hint("Rest your thumb here, then slide onto a nearby regular button. The rest sends no input.")
+        }
         OutlinedTextField(c.label, { value ->
             if (value.length <= 24 && value.none { it.isISOControl() }) update(c.copy(label = value), true)
         }, Modifier.fillMaxWidth(), label = { Text("Custom label") }, singleLine = true,
