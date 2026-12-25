@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import dev.droidoller.core.AimSide
 import dev.droidoller.core.Axis
 import dev.droidoller.core.Button
 import dev.droidoller.core.ButtonMacro
@@ -21,6 +22,7 @@ import dev.droidoller.core.Configuration
 import dev.droidoller.core.Control
 import dev.droidoller.core.ControlKind
 import dev.droidoller.core.Curve
+import dev.droidoller.core.DesktopBinding
 import dev.droidoller.core.HapticStyle
 import dev.droidoller.core.Labels
 import dev.droidoller.core.MotionConfig
@@ -37,6 +39,10 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private enum class InspectorTab { LAYOUT, CONTROL, MOTION }
+
+private enum class ButtonOutput(val label: String) {
+    GAMEPAD("Gamepad"), KEYBOARD("Keyboard"), MOUSE("Mouse click"),
+}
 
 private enum class ButtonGesture(val label: String) {
     DIRECT("Direct press"),
@@ -344,6 +350,21 @@ internal fun Editor(activity: MainActivity) {
                                         }) { Text("Reset") }
                                     }
                                 }
+                                PanelGroup("Mouse aim") {
+                                    val aim = current.mouseAim
+                                    Choice("Aim area", aim.side, AimSide.entries, { it.label }) {
+                                        history.edit(history.current.copy(mouseAim = aim.copy(side = it)))
+                                    }
+                                    if (aim.side != AimSide.OFF) {
+                                        Hint("Drag in the outlined area to aim over Bluetooth. Controls inside it still work.")
+                                        Meter("Sensitivity", aim.sensitivity, .25f..4f, factor(aim.sensitivity), { value ->
+                                            history.edit(history.current.copy(mouseAim = aim.copy(sensitivity = value)), transient = true)
+                                        }, { history.finish() })
+                                        Toggle("Invert vertical", aim.invertY) {
+                                            history.edit(history.current.copy(mouseAim = aim.copy(invertY = it)))
+                                        }
+                                    }
+                                }
                                 PanelGroup("Buttons and sticks") {
                                     val gesture = when {
                                         current.swipeButtons -> ButtonGesture.SWIPE
@@ -575,8 +596,29 @@ private fun ButtonActions(control: Control, profile: Profile, update: (Control) 
     val macro = control.macro
     val names: (Button) -> String = { buttonName(it, profile.labels) }
     PanelGroup("Button actions") {
-        Choice(if (macro == null) "Mapped button" else "First output", control.button, Button.entries, names) {
-            update(control.copy(button = it))
+        val binding = control.desktopBinding
+        val output = when {
+            binding == null -> ButtonOutput.GAMEPAD
+            binding.isMouse -> ButtonOutput.MOUSE
+            else -> ButtonOutput.KEYBOARD
+        }
+        Choice("Output", output, ButtonOutput.entries, { it.label }) { next ->
+            if (next != output) when (next) {
+                ButtonOutput.GAMEPAD -> update(control.copy(desktopBinding = null))
+                ButtonOutput.KEYBOARD -> update(control.copy(desktopBinding = DesktopBinding.SPACE, macro = null, tapToHold = false))
+                ButtonOutput.MOUSE -> update(control.copy(desktopBinding = DesktopBinding.MOUSE_LEFT, macro = null, tapToHold = false))
+            }
+        }
+        if (binding == null) {
+            Choice(if (macro == null) "Mapped button" else "First output", control.button, Button.entries, names) {
+                update(control.copy(button = it))
+            }
+        } else {
+            val options = if (binding.isMouse) DesktopBinding.mouse else DesktopBinding.keyboard
+            Choice(if (binding.isMouse) "Click" else "Key", binding, options, { it.label }) {
+                update(control.copy(desktopBinding = it))
+            }
+            Hint("Bluetooth · Hold the button to hold its output.")
         }
         val keyOptions = listOf(emptySet(), setOf(VolumeKey.UP), setOf(VolumeKey.DOWN), VolumeKey.entries.toSet())
         Choice("Volume key", control.volumeKeys, keyOptions, { keys ->
@@ -595,6 +637,7 @@ private fun ButtonActions(control: Control, profile: Profile, update: (Control) 
             }
         }
         HapticChoice(control, update)
+        if (binding != null) return@PanelGroup
         Toggle("Button macro", macro != null) { enabled ->
             update(control.copy(macro = if (enabled) ButtonMacro() else null, tapToHold = false))
         }

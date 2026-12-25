@@ -14,11 +14,15 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
 import androidx.annotation.RequiresApi
+import dev.droidoller.core.DesktopButtons
+import dev.droidoller.core.DesktopHid
+import dev.droidoller.core.DesktopInput
 import dev.droidoller.core.InputHandoff
 import dev.droidoller.core.PadState
 import dev.droidoller.core.RumbleInput
 import dev.droidoller.core.RumblePlayback
 import dev.droidoller.core.SwitchHid
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal enum class BluetoothState { OFF, STARTING, READY, CONNECTING, CONNECTED, ERROR }
 
@@ -34,6 +38,7 @@ internal data class BluetoothStatus(
     val connectedDevice: BluetoothHost? = null,
     val attemptedDevice: BluetoothHost? = null,
     val reconnectAttempt: Int? = null,
+    val desktopReports: Boolean = false,
 ) {
     val canManageHosts get() = state in BluetoothState.READY..BluetoothState.CONNECTED
     val canRecoverRegistration get() = (state == BluetoothState.OFF || state == BluetoothState.ERROR) &&
@@ -59,6 +64,7 @@ internal class BluetoothPad(
     context: Context,
     private val serial: ByteArray,
     private val state: () -> PadState,
+    private val desktopInput: DesktopInput,
     private val battery: () -> Int,
     recentHosts: List<String>,
     saveRecent: (List<String>) -> Unit,
@@ -79,6 +85,8 @@ internal class BluetoothPad(
     private var pairing = false
     private val recovery = HidStartupRecovery()
     private var restartPending = false
+    private var desktopReports = false
+    private val desktopFlushQueued = AtomicBoolean()
     @Volatile var registrationWindowFocused = false
     private val restart = Runnable {
         restartPending = false
@@ -95,12 +103,24 @@ internal class BluetoothPad(
 
     val rumbleLevel get() = if (playing && SystemClock.uptimeMillis() - motorAt < 250) motor else 0
 
-    fun start(autoReconnect: Boolean, manual: Boolean, access: BluetoothForeground) = enqueue {
+    fun start(autoReconnect: Boolean, manual: Boolean, access: BluetoothForeground, desktopReports: Boolean) = enqueue {
         val active = session
         if (!access.canResume(registered = active?.registered == true)) return@enqueue
+        this.desktopReports = desktopReports
         val newRequest = !foreground || manual
         foreground = true
         reconnect.enabled = autoReconnect
+        if (active != null && active.desktopReports != desktopReports && access == BluetoothForeground.ACTIVITY) {
+            journal.record("Restarting HID with mouse and keyboard reports=$desktopReports")
+            playing = false
+            cancelRestart()
+            recovery.reset()
+            reconnect.begin()
+            stopOnWorker(BluetoothStatus(BluetoothState.STARTING))
+            restartPending = true
+            queue.postDelayed(restart, 500)
+            return@enqueue
+        }
         if (newRequest) {
             recovery.reset()
             if (active?.automaticConnectionInFlight != true) reconnect.begin()
@@ -144,7 +164,7 @@ internal class BluetoothPad(
         rumbleCommands = 0
         rumbleInput.reset()
         publish(BluetoothStatus(BluetoothState.STARTING))
-        val next = Session()
+        val next = Session(desktopReports)
         session = next
         val accepted = radio.getProfileProxy(app, next, BluetoothProfile.HID_DEVICE)
         journal.record("getProfileProxy(HID_DEVICE) returned $accepted")
@@ -182,6 +202,14 @@ internal class BluetoothPad(
 
     fun flushInput() = enqueue { session?.sendInput(immediate = true) }
 
+    fun flushDesktopInput() {
+        if (!playing || !desktopFlushQueued.compareAndSet(false, true)) return
+        enqueue {
+            desktopFlushQueued.set(false)
+            if (foreground) session?.sendDesktopInput()
+        }
+    }
+
     fun stop(keepLastError: Boolean = false) = enqueue { shutdown(keepLastError) }
 
     fun close() {
@@ -204,7 +232,8 @@ internal class BluetoothPad(
     }
 
     private fun publish(candidate: BluetoothStatus) {
-        val value = candidate.retainingRetryErrorFrom(status)
+        val value = candidate.copy(desktopReports = session?.desktopReports == true)
+            .retainingRetryErrorFrom(status)
         if (value == status) return
         if (value.state != status.state) journal.record("Gamepad state: ${status.state} → ${value.state}")
         status = value
@@ -256,7 +285,7 @@ internal class BluetoothPad(
         queue.postDelayed(restart, delay)
     }
 
-    private inner class Session : BluetoothHidDevice.Callback(), BluetoothProfile.ServiceListener {
+    private inner class Session(val desktopReports: Boolean) : BluetoothHidDevice.Callback(), BluetoothProfile.ServiceListener {
         private var hid: BluetoothHidDevice? = null
         private var device: BluetoothDevice? = null
         private var pending: BluetoothDevice? = null
@@ -268,6 +297,11 @@ internal class BluetoothPad(
         private var manuallyDisconnected = false
         private val selection = BluetoothHostSelection()
         private var codec = SwitchHid(serial)
+        private var desktopHid = if (desktopReports) DesktopHid() else null
+        private val transmitDesktop: (Int, ByteArray) -> Boolean = { id, data ->
+            val peer = device
+            peer != null && hid?.sendReport(peer, id, data) == true
+        }
         private var reportProtocol = true
         private var epoch = 0L
         private var imuCadence = false
@@ -368,8 +402,10 @@ internal class BluetoothPad(
                 queue.postDelayed(requestRegistration, 250)
                 return
             }
-            val sdp = BluetoothHidDeviceAppSdpSettings("Wireless Gamepad", "Droidoller gamepad", "",
-                BluetoothHidDevice.SUBCLASS2_GAMEPAD, SwitchHid.descriptor())
+            val descriptor = SwitchHid.descriptor().let { if (desktopReports) it + DesktopHid.descriptor() else it }
+            val description = if (desktopReports) "Droidoller gamepad, mouse and keyboard" else "Droidoller gamepad"
+            val sdp = BluetoothHidDeviceAppSdpSettings("Wireless Gamepad", description, "",
+                BluetoothHidDevice.SUBCLASS2_GAMEPAD, descriptor)
             phase = Phase.REGISTERING
             armStartupTimeout()
             val accepted = hid?.registerApp(sdp, null, null, callbacks, this) == true
@@ -434,6 +470,7 @@ internal class BluetoothPad(
             queue.removeCallbacks(connectionTimeout)
             reportProtocol = true
             codec = SwitchHid(serial)
+            desktopHid = if (desktopReports) DesktopHid() else null
             clearMotor()
             reconnect.connected(peer.address)
             manuallyDisconnected = false
@@ -669,6 +706,7 @@ internal class BluetoothPad(
         fun sendInput(immediate: Boolean = false) {
             val peer = device ?: return
             if (!reportProtocol) return
+            if (!immediate) sendDesktopInput()
             val id = codec.inputId
             val state = padState()
             // Hosts time the three IMU samples from the report cadence. Avoid replaying
@@ -679,10 +717,15 @@ internal class BluetoothPad(
             if (hid?.sendReport(peer, id, report) == true && state.touchEventMillis >= 0) handoff.sent(state)
         }
 
+        fun sendDesktopInput() {
+            if (reportProtocol && device != null) desktopHid?.send(desktopInput, playing, transmitDesktop)
+        }
+
         override fun onGetReport(peer: BluetoothDevice, type: Byte, id: Byte, size: Int) = current {
             if (device != peer) return@current
             val report = if (type == BluetoothHidDevice.REPORT_TYPE_INPUT)
-                codec.input(id.toInt() and 0xff, padState(), battery(), SystemClock.uptimeMillis(),
+                desktopHid?.reply(id.toInt() and 0xff, if (playing) desktopInput.buttons else DesktopButtons.NEUTRAL)
+                    ?: codec.input(id.toInt() and 0xff, padState(), battery(), SystemClock.uptimeMillis(),
                     SystemClock.elapsedRealtimeNanos() / 1_000) else null
             if (report != null) hid?.replyReport(peer, type, id, report)
             else hid?.reportError(peer, BluetoothHidDevice.ERROR_RSP_INVALID_RPT_ID)
@@ -704,6 +747,7 @@ internal class BluetoothPad(
         }
 
         private fun acceptOutput(peer: BluetoothDevice, id: Byte, data: ByteArray): Boolean {
+            if (desktopReports && (id.toInt() and 0xff) == DesktopHid.KEYBOARD) return data.size == 1
             val result = codec.receive(id.toInt() and 0xff, data, padState(), battery(), SystemClock.uptimeMillis())
                 ?: return false
             result.reply?.let { hid?.sendReport(peer, SwitchHid.REPLY, it) }
@@ -730,6 +774,7 @@ internal class BluetoothPad(
             runCatching {
                 val peer = device
                 if (peer != null) {
+                    if (reportProtocol) desktopHid?.send(desktopInput, active = false, transmitDesktop)
                     val id = codec.inputId
                     if (reportProtocol) codec.input(id, neutral, battery(), SystemClock.uptimeMillis())?.let {
                         proxy.sendReport(peer, id, it)

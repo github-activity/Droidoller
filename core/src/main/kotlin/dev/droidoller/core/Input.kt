@@ -8,6 +8,7 @@ class InputState(
     initial: Profile,
     scheduler: MacroScheduler? = null,
     nowMillis: () -> Long = { System.nanoTime() / 1_000_000L },
+    val desktop: DesktopInput = DesktopInput(),
     private val onButtonsChanged: (Int) -> Unit = {},
 ) {
     var profile = initial
@@ -183,6 +184,7 @@ class InputState(
     }
 
     fun clear() {
+        desktop.clear()
         digital.clear()
         latchedSources.clear()
         buttonTiming?.clear()
@@ -292,7 +294,7 @@ data class ControlBounds(val x: Float, val y: Float, val radius: Float) {
     }
 }
 
-val Control.wideButton: Boolean get() = kind == ControlKind.BUTTON && label.ifBlank { button.label(Labels.NINTENDO) }.length > 2
+val Control.wideButton: Boolean get() = kind == ControlKind.BUTTON && buttonLabel(Labels.NINTENDO).length > 2
 
 fun Control.bounds(width: Float, height: Float): ControlBounds {
     val radius = (minOf(width, height) * size).coerceAtMost(minOf(width, height) / 2)
@@ -304,6 +306,11 @@ fun Control.bounds(width: Float, height: Float): ControlBounds {
 class PointerRouter(private val input: InputState, scheduler: MacroScheduler) {
     private val macros = ButtonMacros(input, scheduler)
     var stickFeedback: StickFeedbackSettings? = null
+    var desktopEnabled = true
+    private var aimPointer: Int? = null
+    private var aimX = 0f
+    private var aimY = 0f
+    val aiming get() = aimPointer != null
     private var pendingStickCue: StickFeedbackEvent? = null
 
     fun takeStickCue(): StickFeedbackEvent? = pendingStickCue.also { pendingStickCue = null }
@@ -347,7 +354,8 @@ class PointerRouter(private val input: InputState, scheduler: MacroScheduler) {
     fun origin(id: String): Vec? = touches.values.firstOrNull { it.control.id == id && it.control.stick.floating }
         ?.origin
     fun isHeld(controlId: String): Boolean = touches.values.any { it.control.id == controlId }
-    fun isTracking(pointerId: Int): Boolean = pointerId in touches
+    fun isTracking(pointerId: Int): Boolean = pointerId == aimPointer || pointerId in touches
+    fun isAiming(pointerId: Int): Boolean = pointerId == aimPointer
 
     fun down(
         id: Int, x: Float, y: Float, pressure: Float, width: Float, height: Float,
@@ -378,6 +386,14 @@ class PointerRouter(private val input: InputState, scheduler: MacroScheduler) {
                 nearestDistance = distance
             }
         }
+        if (desktopEnabled && width > 0f && height > 0f && input.profile.mouseAim.contains(x, y, width, height)) {
+            if (aimPointer == null) {
+                aimPointer = id
+                aimX = x + offsetX
+                aimY = y + offsetY
+            }
+            return null
+        }
         if (canRoll()) {
             val choice = rollTargets(x, y, null)
             if (choice shr 8 != 0) {
@@ -395,6 +411,16 @@ class PointerRouter(private val input: InputState, scheduler: MacroScheduler) {
     fun move(id: Int, x: Float, y: Float, pressure: Float, offsetX: Float = 0f, offsetY: Float = 0f): Control? {
         val screenX = x + offsetX
         val screenY = y + offsetY
+        if (aimPointer == id) {
+            val config = input.profile.mouseAim
+            if (desktopEnabled && width > 0f && height > 0f) {
+                val scale = 640f / minOf(width, height) * config.sensitivity
+                input.desktop.move((screenX - aimX) * scale, (screenY - aimY) * scale * if (config.invertY) -1 else 1)
+            }
+            aimX = screenX
+            aimY = screenY
+            return null
+        }
         val touch = touches[id] ?: return null
         if (touch.rolling) return roll(touch, rollTargets(x, y, touch.primary), pressure)
         val entered = update(touch, screenX, screenY, pressure)
@@ -409,7 +435,7 @@ class PointerRouter(private val input: InputState, scheduler: MacroScheduler) {
 
     private fun Control.isMomentaryButton() = kind == ControlKind.BUTTON && macro == null && !tapToHold
 
-    private fun Control.isFaceButton() = isMomentaryButton() &&
+    private fun Control.isFaceButton() = isMomentaryButton() && desktopBinding == null &&
         (button == Button.EAST || button == Button.SOUTH || button == Button.NORTH || button == Button.WEST)
 
     /** One-based indices of the nearest and overlapping face buttons, packed into two bytes. */
@@ -487,8 +513,10 @@ class PointerRouter(private val input: InputState, scheduler: MacroScheduler) {
         val previous = touch.secondary
         val next = target?.takeIf { it.isMomentaryButton() && it.id != touch.control.id }
             ?: previous?.takeIf { target == null && nearButton(it, x, y) }
-        if (next != null) pressButton(touch, next, pressure, next.button != previous?.button)
-        else if (previous != null) input.releaseButton(touch)
+        if (previous != null && (next == null || (next.desktopBinding == null) != (previous.desktopBinding == null))) {
+            releaseButton(touch, previous)
+        }
+        if (next != null) pressButton(touch, next, pressure, next.button != previous?.button || previous.desktopBinding != null)
         touch.secondary = next
         return next?.takeIf { it != previous }
     }
@@ -501,8 +529,18 @@ class PointerRouter(private val input: InputState, scheduler: MacroScheduler) {
     }
 
     private fun pressButton(source: Any, control: Control, pressure: Float, entering: Boolean) {
+        val binding = control.desktopBinding
+        if (binding != null) {
+            if (desktopEnabled) input.desktop.bind(source, binding)
+            return
+        }
         val level = if (control.pressure) (pressure.coerceIn(0f, 1f) * 255).toInt().coerceAtLeast(1) else 255
         input.momentaryButton(source, control.button, level, entering)
+    }
+
+    private fun releaseButton(source: Any, control: Control, cancelled: Boolean = false) {
+        if (control.desktopBinding != null) input.desktop.bind(source, null)
+        else input.releaseButton(source, cancelled)
     }
 
     private fun capture(id: Int, control: Control, bounds: ControlBounds, x: Float, y: Float, pressure: Float) {
@@ -567,6 +605,11 @@ class PointerRouter(private val input: InputState, scheduler: MacroScheduler) {
     }
 
     private fun releaseTouch(id: Int, cancelled: Boolean): Control? {
+        if (aimPointer == id) {
+            aimPointer = null
+            if (cancelled) input.desktop.clearMotion()
+            return null
+        }
         val touch = touches.remove(id) ?: return null
         if (touch.control.tapToHold) {
             if (cancelled) input.releaseLatch(touch.control.button, source = touch, cancelled = true)
@@ -577,13 +620,18 @@ class PointerRouter(private val input: InputState, scheduler: MacroScheduler) {
             touch.chordSource?.let { input.releaseButton(it, cancelled) }
             return null
         }
-        if (touch.secondary != null) input.releaseButton(touch, cancelled)
+        touch.secondary?.let { releaseButton(touch, it, cancelled) }
+        if (touch.control.desktopBinding != null) {
+            input.desktop.bind(touch.control.id, null)
+            return null
+        }
         return touch.control
     }
 
     fun cancelTouches() {
         pendingStickCue = null
         input.frame {
+            aimPointer?.let(::cancelPointer)
             while (touches.isNotEmpty()) cancelPointer(touches.keys.first())
             macros.cancelAll()
             input.clearLatches { it is Touch }
@@ -600,6 +648,7 @@ class PointerRouter(private val input: InputState, scheduler: MacroScheduler) {
 
     private fun replaceProfile(profile: Profile?) {
         pendingStickCue = null
+        aimPointer = null
         input.frame {
             touches.clear()
             macros.cancelAll()

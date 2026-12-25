@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.content.pm.PackageInfoCompat
 import dev.droidoller.core.Configuration
+import dev.droidoller.core.DesktopInput
 import dev.droidoller.core.DsuServer
 import dev.droidoller.core.GameRumble
 import dev.droidoller.core.HapticStyle
@@ -138,7 +139,8 @@ class MainActivity : ComponentActivity() {
     internal val bluetoothAvailable get() = Build.VERSION.SDK_INT >= 28 &&
         packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH)
     internal val bluetoothMode get() = settings.transport == Transport.BLUETOOTH
-    internal val gameTransportReady get() = !bluetoothMode || bluetoothStatus.state == BluetoothState.CONNECTED
+    internal val gameTransportReady get() = !bluetoothMode ||
+        (bluetoothStatus.state == BluetoothState.CONNECTED && bluetoothStatus.desktopReports == profile.usesDesktopHid)
     internal val bluetoothRumbleCommands get() = if (Build.VERSION.SDK_INT >= 28) bluetooth?.rumbleCommands ?: 0 else 0
     internal val bluetoothNonzeroRumbleCommands get() = if (Build.VERSION.SDK_INT >= 28)
         bluetooth?.rumbleInput?.nonzeroReports ?: 0 else 0
@@ -244,7 +246,10 @@ class MainActivity : ComponentActivity() {
             inputHandler.postDelayed(task, delayMillis)
             cancel
         }
-        input = InputState(profile, scheduler, SystemClock::uptimeMillis) {
+        val desktopInput = DesktopInput {
+            if (bluetoothMode && Build.VERSION.SDK_INT >= 28) bluetooth?.flushDesktopInput()
+        }
+        input = InputState(profile, scheduler, SystemClock::uptimeMillis, desktopInput) {
             if (!bluetoothMode) server.requestInputSend()
             else if (Build.VERSION.SDK_INT >= 28) bluetooth?.flushInput()
         }
@@ -254,7 +259,7 @@ class MainActivity : ComponentActivity() {
         battery = batteryStatus(this)
         identity = storage.identity(motion.fullMotion)
         server = DsuServer(identity, { input.snapshot }, { battery }, handoff = inputHandoff)
-        volumeButtons = VolumeButtons(input, scheduler)
+        volumeButtons = VolumeButtons(input, scheduler) { bluetoothMode }
         server.rumbleEnabled = settings.gameRumble && canVibrate
         serverWanted = savedInstanceState?.getBoolean("serverWanted") == true
         bluetoothWanted = savedInstanceState?.getBoolean("bluetoothWanted") == true
@@ -596,7 +601,7 @@ class MainActivity : ComponentActivity() {
         if (bluetooth == null) {
             if (access != BluetoothForeground.ACTIVITY) return
             val store = storage
-            bluetooth = BluetoothPad(this, identity.mac, { input.snapshot }, { battery },
+            bluetooth = BluetoothPad(this, identity.mac, { input.snapshot }, input.desktop, { battery },
                 store.bluetoothHistory(), store::saveBluetoothHistory, inputHandoff, bluetoothJournal) { next ->
                 val changedHost = (bluetoothStatus.state == BluetoothState.CONNECTED) != (next.state == BluetoothState.CONNECTED) ||
                     bluetoothStatus.connectedDevice != next.connectedDevice
@@ -612,7 +617,7 @@ class MainActivity : ComponentActivity() {
         }
         bluetooth?.rumblePlayback = settings.rumblePlayback
         bluetooth?.registrationWindowFocused = access == BluetoothForeground.ACTIVITY
-        bluetooth?.start(settings.bluetoothAutoReconnect, manualBluetoothStart, access)
+        bluetooth?.start(settings.bluetoothAutoReconnect, manualBluetoothStart, access, profile.usesDesktopHid)
         if (access == BluetoothForeground.ACTIVITY) manualBluetoothStart = false
         updateBluetoothInput()
     }
@@ -938,10 +943,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun saveProfiles() {
+        val changedReports = input.profile.usesDesktopHid != profile.usesDesktopHid
         clearGameInput(profile)
         storage.saveProfiles(profiles, selected)
         updateBluetoothInput()
         updateMotion()
+        if (changedReports && bluetoothMode) resumeBluetooth()
     }
 
     internal fun calibrating(draft: Profile?, target: CalibrationPreview = CalibrationPreview.TILT) {
@@ -1027,6 +1034,7 @@ class MainActivity : ComponentActivity() {
     private fun isGameInputActive() = resumed && screen == Screen.GAME && hasWindowFocus() && gameTransportReady
 
     private fun updateBluetoothInput() {
+        pointers.desktopEnabled = bluetoothMode
         if (Build.VERSION.SDK_INT >= 28) bluetooth?.setPlaying(bluetoothMode && isGameInputActive())
     }
 

@@ -64,6 +64,16 @@ Open the layout editor and choose **Settings → Layout → Button gestures**. *
 
 Choose **+ Thumb rest** under **Settings → Layout** and place it near your buttons. Resting your thumb sends no input. Without lifting, slide onto a regular button to press it, then slide back to the rest or lift to release it. The thumb rest supports swiping with any **Button gestures** setting. Use **Test** to try its position before saving.
 
+### Mouse aim and keyboard buttons
+
+In **Edit layout → Settings → Layout → Mouse aim**, set **Aim area** to **Left half** or **Right half**. Drag in the outlined open space to send relative mouse movement. Lift and reposition your thumb to start another stroke. A drag stays with the mouse until you lift, even if you cross the outline. Start on a button or stick to use it normally. A second finger can hold a button while you aim. The profile saves sensitivity and vertical inversion.
+
+For fire, alternate fire, or other host shortcuts, select a button and go to **Settings → Control → Button actions → Output**. Choose **Mouse click** or **Keyboard** and pick the click or key. A button holds its output until you release it. Keep **Gamepad** for buttons you want the host to see as controller input. With **Test**, you can check the layout and button highlights before saving.
+
+Mouse and keyboard output uses Bluetooth HID. Droidoller adds both collections to the gamepad descriptor for profiles that use them. Switching into or out of those profiles can reconnect Bluetooth. If the host still sees only the gamepad after reconnecting, forget the pairing on both devices and pair again so the host can read the new descriptor. Wi-Fi DSU carries gamepad and motion input.
+
+Try pointer movement on the host desktop first. Within a game, bind mouse movement and any clicks or keys in that game's input settings. Some games accept mouse and gamepad together. For games that accept only keyboard and mouse, you can add buttons for **W**, **A**, **S**, and **D** or the movement keys the game expects. A Switch emulator needs to route host mouse input to the game for native mouse aim to work. [NX2Apple keyboard player mapping](https://github.com/LNPANDY/NX2Apple/blob/main/frontend/Sources/NXCore/KeyboardPlayerMode.swift)
+
 ### Tap to hold
 
 Select a touchscreen button in **Edit layout**, then open **Settings → Control → Button actions** and turn on **Tap to hold**. For example, map it to **L** to trail an item in Mario Kart while both thumbs handle other controls. Tap it again to release. Its highlight marks that button’s latch. A regular button mapped to the same output can still light up while the latch holds it.

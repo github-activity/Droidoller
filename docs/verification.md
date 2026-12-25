@@ -1,5 +1,9 @@
 # Verification and limitations
 
+## Bluetooth mouse and keyboard reports
+
+The JVM tests cover relative aim movement and pointer ownership, simultaneous gamepad input, click and key release, and desktop profile round trips. The Linux `hid-tools` decoder independently read the composite descriptor and decoded reports with a held left click, X/Y movement of +300/−150, Shift+W, and neutral releases. The descriptor also retained the Switch gamepad reports. Physical Bluetooth pairing, mouse capture on macOS, and mouse input inside Switch games still need host testing.
+
 ## Linux gyro replay
 
 The Linux test ran the **Outer Base** demo level in Yamagi Quake II 8.60. A local Unix socket substituted for the Bluetooth transport so SDL 2.32.10 could negotiate the Switch input mode and read the production encoder's HID reports. The game logged its camera angles while processing SDL's normal gyro events. With in-game filtering disabled and sensitivity at 1×, Quake II read 30.03°/s on each axis from a 30°/s input.

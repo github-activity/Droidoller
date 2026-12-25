@@ -28,7 +28,8 @@ data class Settings(
 )
 
 object Configuration {
-    const val SCHEMA = 5
+    const val SCHEMA = 6
+    private const val GAMEPAD_SCHEMA = 5
     const val MAX_BYTES = 256 * 1024
     const val MAX_PROFILES = 32
     const val MAX_CONTROLS = 48
@@ -158,10 +159,15 @@ object Configuration {
     }
 
     private fun encode(p: Profile): JSONObject = JSONObject()
-        .put("schema", SCHEMA).put("id", p.id).put("name", p.name).put("preset", p.preset)
+        .put("schema", if (p.usesDesktopHid) SCHEMA else GAMEPAD_SCHEMA)
+        .put("id", p.id).put("name", p.name).put("preset", p.preset)
         .apply {
             if (p.author.isNotBlank()) put("author", p.author)
             p.description?.let { put("description", it) }
+            if (p.mouseAim != MouseAim()) with(p.mouseAim) {
+                put("mouseAim", JSONObject().put("side", side.name)
+                    .put("sensitivity", sensitivity.toDouble()).put("invertY", invertY))
+            }
         }
         .put("labels", p.labels.name).put("combined", p.combined).put("swipeButtons", p.swipeButtons)
         .put("rollButtons", p.rollButtons)
@@ -185,6 +191,7 @@ object Configuration {
                         .put("floating", floating).put("range", range.toDouble()).put("shape", shape.name)
                         .put("combined", combined)
                 }).also { encoded ->
+                    c.desktopBinding?.let { encoded.put("desktopBinding", it.name) }
                     if (c.haptic != HapticStyle.AUTO) encoded.put("haptic", c.haptic.name)
                     if (c.tapToHold) encoded.put("tapToHold", true)
                     if (c.description.isNotBlank()) encoded.put("description", c.description)
@@ -222,10 +229,12 @@ object Configuration {
                 tapToHold = c.optBoolean("tapToHold"),
                 description = c.safeString("description", MAX_CONTROL_DESCRIPTION, ""),
                 volumeKeys = readVolumeKeys(c),
+                desktopBinding = if (c.has("desktopBinding")) c.choice("desktopBinding", DesktopBinding.SPACE) else null,
             )
         }
         require(controls.map { it.id }.toSet().size == controls.size) { "Control IDs must be unique." }
         val motion = o.optJSONObject("motion") ?: JSONObject()
+        val mouseAim = if (o.has("mouseAim")) o.getJSONObject("mouseAim") else JSONObject()
         return Profile(
             o.safeString("id", 64), o.safeString("name", 40), controls,
             o.safeString("preset", 64, "standard"), o.choice("labels", Labels.NINTENDO),
@@ -240,6 +249,8 @@ object Configuration {
             showGuideOnFirstPlay = o.optBoolean("showGuideOnFirstPlay", true),
             author = o.safeString("author", MAX_AUTHOR, ""),
             description = if (o.has("description")) o.safeString("description", MAX_PROFILE_DESCRIPTION, "") else null,
+            mouseAim = MouseAim(mouseAim.choice("side", AimSide.OFF),
+                mouseAim.number("sensitivity", .25f, 4f, 1f), mouseAim.optBoolean("invertY")),
         )
     }
 

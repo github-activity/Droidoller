@@ -316,6 +316,7 @@ private fun PlayPanel(activity: MainActivity, stats: ServerStats) {
                 Text(HidStartupFailure.REGISTRATION_TIMEOUT.message, color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall)
             } else if (activity.bluetoothMode) BluetoothConnectionStatus(activity.bluetoothStatus, starting)
+            else if (activity.profile.usesDesktopHid) Hint("This profile’s mouse and keyboard controls use Bluetooth.")
         }
     }
 }
@@ -687,7 +688,7 @@ private fun Game(activity: MainActivity, stats: ServerStats, addresses: List<Str
         HorizontalDivider(color = PanelAlt)
         if (annotated != null) {
             val title = annotated.label.ifBlank {
-                if (annotated.kind == ControlKind.BUTTON) annotated.button.label(profile.labels)
+                if (annotated.kind == ControlKind.BUTTON) annotated.buttonLabel(profile.labels)
                 else annotated.kind.display()
             }
             Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = ActionCorner,
@@ -823,6 +824,7 @@ internal fun ControllerSurface(
         view.selected = selection
         view.guideHighlight = guideHighlight
         view.measureInput = playing && activity?.settings?.showInputTiming == true
+        view.showMouseAim = mode != SurfaceMode.GAME || activity?.bluetoothMode == true
         view.stickFeedback = if (mode == SurfaceMode.TEST || playing) activity?.settings?.let { settings ->
             val feedback = settings.stickFeedback
             val current = if (settings.haptics && activity.canVibrate) feedback else feedback.copy(enabled = false)

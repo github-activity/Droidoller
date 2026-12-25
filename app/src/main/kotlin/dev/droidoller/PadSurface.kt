@@ -13,6 +13,7 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import dev.droidoller.core.AimSide
 import dev.droidoller.core.Button
 import dev.droidoller.core.Control
 import dev.droidoller.core.ControlBounds
@@ -62,6 +63,7 @@ class PadSurface(context: Context) : View(context) {
     var selected: String? = null
     var guideHighlight: String? = null
     var measureInput = false
+    var showMouseAim = true
     var stickFeedback: StickFeedbackSettings? = null
     var onStickCue: (StickCue) -> Unit = {}
     var gridDp = 0
@@ -147,6 +149,9 @@ class PadSurface(context: Context) : View(context) {
         val playingInput = if (mode == SurfaceMode.TEST) testInput else if (mode == SurfaceMode.GAME) input else null
         val playingRouter = if (mode == SurfaceMode.TEST) testRouter else if (mode == SurfaceMode.GAME) router else null
         val held = playingInput?.heldButtons ?: 0
+        if (showMouseAim && layout.mouseAim.side != AimSide.OFF) {
+            drawAimArea(canvas, layout.mouseAim.side, playingRouter?.aiming == true)
+        }
         frameNeeded = false
         for (control in layout.controls) {
             if (control.hidden && mode != SurfaceMode.EDIT) continue
@@ -156,8 +161,10 @@ class PadSurface(context: Context) : View(context) {
             if (origin != null) getLocationOnScreen(screenLocation)
             val drawX = if (origin == null) bounds.x else origin.x - screenLocation[0]
             val drawY = if (origin == null) bounds.y else origin.y - screenLocation[1]
+            val binding = control.desktopBinding
             val pressed = raw != null || when (control.kind) {
                 ControlKind.BUTTON -> when {
+                    binding != null -> playingInput?.desktop?.buttons?.holds(binding) == true
                     control.tapToHold -> playingInput?.isLatched(control) == true
                     control.macro != null -> playingRouter?.isHeld(control.id) == true
                     else -> held and control.button.bit != 0
@@ -190,6 +197,19 @@ class PadSurface(context: Context) : View(context) {
             }
         }
         if (frameNeeded) postInvalidateOnAnimation()
+    }
+
+    private fun drawAimArea(canvas: Canvas, side: AimSide, active: Boolean) {
+        val half = width / 2f
+        val inset = 4f * density
+        val x = if (side == AimSide.LEFT) half / 2f else half * 1.5f
+        val color = blend(EDGE, ACCENT, if (active) .62f else .22f)
+        val midY = height / 2f
+        roundRect(canvas, x, midY, (half / 2f - inset).coerceAtLeast(0f),
+            (midY - inset).coerceAtLeast(0f), 10f * density, color, density)
+        if (mode == SurfaceMode.EDIT) {
+            text(canvas, "Mouse aim", x, 15f * density, 10f * density, MUTED, half - inset * 2f)
+        }
     }
 
     private fun pressedAmount(control: Control, pressed: Boolean, now: Long): Float {
@@ -232,7 +252,7 @@ class PadSurface(context: Context) : View(context) {
 
     private fun drawButton(canvas: Canvas, b: ControlBounds, c: Control, profile: Profile, fade: Float) {
         val r = b.radius
-        val label = c.label.ifBlank { c.button.label(profile.labels) }
+        val label = c.buttonLabel(profile.labels)
         val compact = label.length <= 2
         val visualRadius = r * (.90f - fade * .065f)
         val horizontal = if (compact) visualRadius else b.wideButtonHalfWidth
@@ -383,6 +403,7 @@ class PadSurface(context: Context) : View(context) {
                     if (Build.VERSION.SDK_INT >= 33 && event.flags and MotionEvent.FLAG_CANCELED != 0) {
                         inputRouter.cancelPointer(id)
                     } else {
+                        if (inputRouter.isAiming(id)) inputRouter.move(id, x, y, event.getPressure(index), offsetX, offsetY)
                         inputRouter.up(id)
                     }
                 }

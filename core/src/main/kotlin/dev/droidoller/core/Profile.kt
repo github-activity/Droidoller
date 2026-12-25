@@ -58,6 +58,7 @@ data class Control(
     val tapToHold: Boolean = false,
     val description: String = "",
     val volumeKeys: Set<VolumeKey> = emptySet(),
+    val desktopBinding: DesktopBinding? = null,
 ) {
     init {
         require(macro == null || kind == ControlKind.BUTTON) { "Only touch buttons can run a macro." }
@@ -65,12 +66,18 @@ data class Control(
             "Tap to hold requires a regular touch button."
         }
         require(volumeKeys.isEmpty() || kind == ControlKind.BUTTON) { "Only buttons can use volume keys." }
+        require(desktopBinding == null || (kind == ControlKind.BUTTON && macro == null && !tapToHold)) {
+            "A keyboard or mouse binding requires a momentary button."
+        }
     }
+
+    fun buttonLabel(labels: Labels) = label.ifBlank { desktopBinding?.label ?: button.label(labels) }
 
     fun hapticStyle(): HapticStyle = when {
         kind == ControlKind.STICK || kind == ControlKind.THUMB_REST -> HapticStyle.OFF
         haptic != HapticStyle.AUTO -> haptic
         kind == ControlKind.DPAD -> HapticStyle.ROCKER
+        desktopBinding != null -> HapticStyle.LIGHT
         else -> HapticStyle.forButton(button)
     }
 }
@@ -91,7 +98,10 @@ data class Profile(
     val author: String = "",
     // An absent value uses the stock subtitle. An empty value clears it.
     val description: String? = null,
-)
+    val mouseAim: MouseAim = MouseAim(),
+) {
+    val usesDesktopHid = mouseAim.side != AimSide.OFF || controls.any { it.desktopBinding != null }
+}
 
 object Presets {
     internal val blank = Profile("scratch", "Blank profile", emptyList(), preset = "scratch", swipeButtons = true)

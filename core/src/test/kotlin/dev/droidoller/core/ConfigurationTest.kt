@@ -72,6 +72,20 @@ class ConfigurationTest {
         assertEquals(HapticStyle.OFF, rest.hapticStyle())
     }
 
+    @Test fun desktopAimAndBindingsRoundTripAndOlderProfilesKeepGamepadReports() {
+        val baseline = Presets.default
+        assertFalse(Configuration.import(Configuration.export(baseline)).usesDesktopHid)
+        val fire = Control("fire", ControlKind.BUTTON, .8f, .4f, .08f, desktopBinding = DesktopBinding.MOUSE_LEFT)
+        val profile = baseline.copy(controls = listOf(fire), mouseAim = MouseAim(AimSide.LEFT, 1.75f, true))
+        assertTrue(profile.usesDesktopHid)
+        val json = Configuration.export(profile)
+        assertEquals(Configuration.SCHEMA, JSONObject(json).getInt("schema"))
+        assertEquals(profile, Configuration.import(json).copy(id = profile.id))
+        val malformed = JSONObject(json)
+        malformed.getJSONArray("controls").getJSONObject(0).put("desktopBinding", "INVALID")
+        assertThrows(IllegalArgumentException::class.java) { Configuration.import(malformed.toString()) }
+    }
+
     @Test fun persistsGyroTuningAndDefaultsOlderProfilesToUnfilteredMotion() {
         val older = Configuration.import(Configuration.export(Presets.default))
         assertEquals(1f, older.motion.gyroSensitivity, 0f)
@@ -129,7 +143,7 @@ class ConfigurationTest {
             combinedX = Axis.RX, combinedY = Axis.LY, controls = listOf(first) + baseline.controls.drop(1),
             motion = MotionConfig(MotionMode.BOTH, Axis.RX, 36f, 1.4f, .14f, .6f, true))
         val json = Configuration.export(edited)
-        assertEquals(Configuration.SCHEMA, JSONObject(json).getInt("schema"))
+        assertEquals(5, JSONObject(json).getInt("schema"))
         val result = Configuration.import(json)
         assertNotEquals(edited.id, result.id)
         assertEquals(edited, result.copy(id = edited.id))
