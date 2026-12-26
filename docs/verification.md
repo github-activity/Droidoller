@@ -1,9 +1,5 @@
 # Verification and limitations
 
-## Bluetooth restart after forgetting a host
-
-The reconnect regression tests cover a previously connected host that Android still lists as connected after it was forgotten. HID startup rejects that link and reaches Ready for pairing when no eligible host is left. The tests also cover an already connected valid host and an automatic connection that starts during registration. Reproducing Android's Bluetooth callbacks on a physical phone and Mac remains a separate check.
-
 ## Bluetooth mouse and keyboard reports
 
 The JVM tests cover relative aim movement and pointer ownership, simultaneous gamepad input, click and key release, and desktop profile round trips. The Linux `hid-tools` decoder independently read the composite descriptor and decoded reports with a held left click, X/Y movement of +300/−150, Shift+W, and neutral releases. The descriptor also retained the Switch gamepad reports. Physical Bluetooth pairing, mouse capture on macOS, and mouse input inside Switch games still need host testing.

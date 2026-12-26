@@ -61,13 +61,3 @@ internal class BluetoothHostSelection {
 
     fun accepts(address: String) = allowsAutomaticConnection || address == target
 }
-
-/** Android can report a connected peer that has already been forgotten. Only an accepted peer ends startup. */
-internal inline fun <Peer> finishHidRegistration(
-    connectedPeers: Iterable<Peer>,
-    attach: (Peer) -> Boolean,
-    reconnect: () -> Boolean,
-    ready: () -> Unit,
-) {
-    if (connectedPeers.none(attach) && !reconnect()) ready()
-}

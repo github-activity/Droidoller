@@ -647,11 +647,10 @@ class MainActivity : ComponentActivity() {
         } else if (playOnBluetoothHost != null) {
             when (next.state) {
                 BluetoothState.READY -> {
+                    val latest = next.recent.firstOrNull()?.address
                     if (next.error != null) cancelBluetoothPlayRequest()
-                    else openBluetoothPicker()
-                }
-                BluetoothState.CONNECTING -> {
-                    if (next.reconnectAttempt != null) next.attemptedDevice?.let { playOnBluetoothHost = it.address }
+                    else if (latest == null) openBluetoothPicker()
+                    else playOnBluetoothHost = latest
                 }
                 BluetoothState.CONNECTED -> {
                     if (next.connectedDevice?.address == playOnBluetoothHost) finishBluetoothPlayWhenFocused()
