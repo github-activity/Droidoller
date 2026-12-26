@@ -40,6 +40,56 @@ class BluetoothReconnectTest {
         assertEquals(second, reconnect.target(listOf(second)))
     }
 
+    @Test fun startingAfterForgettingThePreviouslyConnectedHostReturnsToPairing() {
+        val host = BluetoothHost(first, "Mac")
+        val reconnect = BluetoothReconnect(emptyList()) {}
+        reconnect.connected(host.address)
+        reconnect.begin()
+        val paired = emptyList<BluetoothHost>()
+        val rejected = mutableListOf<BluetoothHost>()
+        var status = BluetoothStatus(BluetoothState.STARTING)
+
+        // The stack still reports the previous link when the registration callback arrives.
+        finishHidRegistration(listOf(host), attach = { reported ->
+            (reported in paired).also { if (!it) rejected += reported }
+        }, reconnect = {
+            reconnect.target(paired.map { it.address }) != null
+        }, ready = {
+            status = BluetoothStatus(BluetoothState.READY).withHosts(paired, reconnect.recent)
+        })
+
+        assertEquals(listOf(host), rejected)
+        assertEquals(BluetoothState.READY, status.state)
+        assertTrue(status.canManageHosts)
+        assertTrue(status.recent.isEmpty())
+        assertEquals(0, reconnect.attempt)
+    }
+
+    @Test fun registrationChecksAnotherAlreadyConnectedPeerAfterRejectingAStaleOne() {
+        val checked = mutableListOf<String>()
+        finishHidRegistration(listOf(first, second), attach = { address ->
+            checked += address
+            address == second
+        }, reconnect = { error("A paired peer was already connected") }, ready = { error("Should publish Connected") })
+        assertEquals(listOf(first, second), checked)
+    }
+
+    @Test fun registrationPublishesReadyOnlyWhenThereIsNoAutomaticConnectionInFlight() {
+        val reconnect = BluetoothReconnect(listOf(first)) {}
+        var ready = false
+        finishHidRegistration(emptyList<String>(), attach = { error("No connected peer") }, reconnect = {
+            reconnect.target(listOf(first)) != null
+        }, ready = { ready = true })
+        assertFalse(ready)
+        assertEquals(1, reconnect.attempt)
+
+        reconnect.skipForSession()
+        finishHidRegistration(emptyList<String>(), attach = { error("No connected peer") }, reconnect = {
+            reconnect.target(listOf(first)) != null
+        }, ready = { ready = true })
+        assertTrue(ready)
+    }
+
     @Test fun manualDisconnectSuppressesAutomaticReconnectUntilNextSession() {
         val reconnect = BluetoothReconnect(listOf(first, second)) {}
         assertEquals(first, reconnect.target(listOf(first, second)))
