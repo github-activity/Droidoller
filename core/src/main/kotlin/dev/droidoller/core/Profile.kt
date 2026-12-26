@@ -59,6 +59,7 @@ data class Control(
     val description: String = "",
     val volumeKeys: Set<VolumeKey> = emptySet(),
     val desktopBinding: DesktopBinding? = null,
+    val subtext: String = "",
 ) {
     init {
         require(macro == null || kind == ControlKind.BUTTON) { "Only touch buttons can run a macro." }

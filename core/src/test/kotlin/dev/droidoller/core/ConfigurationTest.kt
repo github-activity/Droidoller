@@ -72,6 +72,17 @@ class ConfigurationTest {
         assertEquals(HapticStyle.OFF, rest.hapticStyle())
     }
 
+    @Test fun buttonSubtextSavesAndExportsIndependentlyOfTheLabelAndGuide() {
+        val button = Control("slash", ControlKind.BUTTON, .65f, .3f, .1f, "A", description = "Swing the boomerang",
+            subtext = "Slash")
+        val profile = Configuration.createProfile("Actions").copy(controls = listOf(button))
+        assertEquals(button, Configuration.loadProfiles(Configuration.saveProfiles(listOf(profile))).single().controls.single())
+        val exported = JSONObject(Configuration.export(profile))
+        assertEquals(button, Configuration.import(exported.toString()).controls.single())
+        exported.getJSONArray("controls").getJSONObject(0).remove("subtext")
+        assertEquals(button.copy(subtext = ""), Configuration.import(exported.toString()).controls.single())
+    }
+
     @Test fun desktopAimAndBindingsRoundTripAndOlderProfilesKeepGamepadReports() {
         val baseline = Presets.default
         assertFalse(Configuration.import(Configuration.export(baseline)).usesDesktopHid)

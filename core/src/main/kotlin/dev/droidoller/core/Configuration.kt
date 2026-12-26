@@ -34,6 +34,7 @@ object Configuration {
     const val MAX_PROFILES = 32
     const val MAX_CONTROLS = 48
     const val MAX_CONTROL_DESCRIPTION = 160
+    const val MAX_BUTTON_SUBTEXT = 32
     const val MAX_PROFILE_DESCRIPTION = 160
     const val MAX_AUTHOR = 64
     val GRID_SPACING = listOf(8, 12, 16, 24, 32)
@@ -195,6 +196,7 @@ object Configuration {
                     if (c.haptic != HapticStyle.AUTO) encoded.put("haptic", c.haptic.name)
                     if (c.tapToHold) encoded.put("tapToHold", true)
                     if (c.description.isNotBlank()) encoded.put("description", c.description)
+                    if (c.kind == ControlKind.BUTTON && c.subtext.isNotBlank()) encoded.put("subtext", c.subtext)
                     if (c.volumeKeys.isNotEmpty()) encoded.put("volumeKeys", JSONArray(c.volumeKeys.map { it.name }))
                     c.macro?.let { macro ->
                         encoded.put("macro", JSONObject().put("tapMillis", macro.tapMillis)
@@ -230,6 +232,7 @@ object Configuration {
                 description = c.safeString("description", MAX_CONTROL_DESCRIPTION, ""),
                 volumeKeys = readVolumeKeys(c),
                 desktopBinding = if (c.has("desktopBinding")) c.choice("desktopBinding", DesktopBinding.SPACE) else null,
+                subtext = if (kind == ControlKind.BUTTON) c.safeString("subtext", MAX_BUTTON_SUBTEXT, "") else "",
             )
         }
         require(controls.map { it.id }.toSet().size == controls.size) { "Control IDs must be unique." }

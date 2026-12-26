@@ -541,6 +541,17 @@ private fun ControlInspector(
         }, Modifier.fillMaxWidth(), label = { Text("Custom label") }, singleLine = true,
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
             keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { finish() }))
+        if (c.kind == ControlKind.BUTTON) {
+            OutlinedTextField(c.subtext, { value ->
+                if (value.length <= Configuration.MAX_BUTTON_SUBTEXT && value.none { it.isISOControl() }) {
+                    update(c.copy(subtext = value), true)
+                }
+            }, Modifier.fillMaxWidth(), label = { Text("Button subtext") }, singleLine = true,
+                placeholder = { Text("Slash") },
+                supportingText = { Text("Optional label shown near the button") },
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { finish() }))
+        }
         OutlinedTextField(c.description, { value ->
             if (value.length <= Configuration.MAX_CONTROL_DESCRIPTION && value.none { it.isISOControl() }) {
                 update(c.copy(description = value), true)

@@ -9,6 +9,8 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Build
 import android.os.SystemClock
+import android.text.TextPaint
+import android.text.TextUtils
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
@@ -37,6 +39,7 @@ class PadSurface(context: Context) : View(context) {
         set(value) {
             if (field != value) {
                 field = value
+                buttonSubtexts = null
                 testRouter?.cancel()
                 if (value != null) testInput?.setProfile(value)
                 exclusions()
@@ -55,6 +58,7 @@ class PadSurface(context: Context) : View(context) {
                 dragControl = null
             }
             field = value
+            buttonSubtexts = null
             pressVisuals.clear()
             centerFlashId = null
             exclusions()
@@ -76,6 +80,7 @@ class PadSurface(context: Context) : View(context) {
     var onDragEnd: (Boolean) -> Unit = {}
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
     private val caps = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     private val monospace = Typeface.create("monospace", Typeface.NORMAL)
@@ -98,8 +103,11 @@ class PadSurface(context: Context) : View(context) {
     private var frameNeeded = false
     private var centerFlashId: String? = null
     private var centerFlashUntil = 0L
+    private var buttonSubtexts: List<ButtonSubtext>? = null
 
     private data class PressVisual(var active: Boolean, var since: Long)
+    private data class MeasuredSubtext(val text: String, val fontSize: Float, val size: SubtextSize)
+    private data class ButtonSubtext(val text: String, val bounds: LabelBounds, val size: Float, val color: Int)
 
     init {
         paint.textAlign = Paint.Align.CENTER
@@ -107,6 +115,7 @@ class PadSurface(context: Context) : View(context) {
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        buttonSubtexts = null
         exclusions()
     }
 
@@ -196,7 +205,63 @@ class PadSurface(context: Context) : View(context) {
                 if (animate) frameNeeded = true
             }
         }
+        val subtexts = buttonSubtexts ?: layoutButtonSubtexts(layout).also { buttonSubtexts = it }
+        for (label in subtexts) {
+            text(canvas, label.text, label.bounds.centerX, label.bounds.centerY, label.size, label.color, Float.POSITIVE_INFINITY)
+        }
         if (frameNeeded) postInvalidateOnAnimation()
+    }
+
+    private fun layoutButtonSubtexts(layout: Profile): List<ButtonSubtext> {
+        if (layout.controls.none { it.kind == ControlKind.BUTTON && it.subtext.isNotBlank() }) return emptyList()
+        val inset = density
+        val area = LabelBounds(inset, inset, width - inset, height - inset)
+        val maxTextWidth = minOf(width * .32f, 160 * density)
+        if (maxTextWidth <= 0f) return emptyList()
+        val controls = layout.controls.filter { !it.hidden || mode == SurfaceMode.EDIT }
+        val footprints = controls.associateWith { control ->
+            val b = control.bounds(width.toFloat(), height.toFloat())
+            val wide = control.kind == ControlKind.BUTTON && control.buttonLabel(layout.labels).length > 2
+            val halfWidth = (if (wide) b.wideButtonHalfWidth else b.radius * .90f) + density * .5f
+            val halfHeight = (if (wide) b.wideButtonHalfHeight else b.radius * .90f) + density * .5f
+            val shadow = if (control.kind == ControlKind.BUTTON) b.radius * .045f else 0f
+            LabelBounds(b.x - halfWidth, b.y - halfHeight, b.x + halfWidth, b.y + halfHeight + shadow)
+        }
+        val occupied = footprints.values.toMutableList()
+        labelPaint.typeface = monospace
+        for (control in controls) {
+            if ((control.kind != ControlKind.STICK && control.kind != ControlKind.DPAD) || control.label.isBlank()) continue
+            val b = control.bounds(width.toFloat(), height.toFloat())
+            if (b.radius < 17 * density) continue
+            labelPaint.textSize = captionSize(b)
+            val halfWidth = minOf(labelPaint.measureText(control.label), b.radius * 2.25f) / 2f
+            val halfHeight = (labelPaint.descent() - labelPaint.ascent()) / 2f
+            occupied += LabelBounds.centered(b.x, captionY(b, labelPaint.textSize), halfWidth, halfHeight)
+        }
+
+        labelPaint.typeface = caps
+        val gap = 2.5f * density
+        val smallest = 9f * density
+        return buildList {
+            for (control in controls) {
+                if (control.kind != ControlKind.BUTTON || control.subtext.isBlank()) continue
+                val preferred = (control.bounds(width.toFloat(), height.toFloat()).radius * .24f)
+                    .coerceIn(smallest, 13f * density)
+                val choices = listOf(preferred, smallest).distinct().mapNotNull { size ->
+                    labelPaint.textSize = size
+                    val text = TextUtils.ellipsize(control.subtext.trim(), labelPaint, maxTextWidth, TextUtils.TruncateAt.END)
+                        .toString()
+                    if (text.isEmpty()) null else MeasuredSubtext(text, size,
+                        SubtextSize(labelPaint.measureText(text) + 2f * density, labelPaint.descent() - labelPaint.ascent()))
+                }
+                val slot = placeButtonSubtext(footprints.getValue(control), area, choices.map { it.size }, gap, occupied)
+                    ?: continue
+                val text = choices[slot.sizeIndex]
+                occupied += slot.bounds
+                add(ButtonSubtext(text.text, slot.bounds, text.fontSize,
+                    if (control.hidden) blend(MUTED, Color.BLACK, .55f) else MUTED))
+            }
+        }
     }
 
     private fun drawAimArea(canvas: Canvas, side: AimSide, active: Boolean) {
@@ -334,10 +399,14 @@ class PadSurface(context: Context) : View(context) {
 
     private fun drawControlLabel(canvas: Canvas, b: ControlBounds, label: String) {
         if (label.isBlank() || b.radius < 17 * density) return
-        val size = maxOf(10 * density, b.radius * .23f)
-        val y = (b.y + b.radius + size * .20f).coerceAtMost(height - size * .60f)
-        text(canvas, label, b.x, y, size, MUTED, b.radius * 2.25f, true)
+        val size = captionSize(b)
+        text(canvas, label, b.x, captionY(b, size), size, MUTED, b.radius * 2.25f, true)
     }
+
+    private fun captionSize(b: ControlBounds) = maxOf(10 * density, b.radius * .23f)
+
+    private fun captionY(b: ControlBounds, size: Float) =
+        (b.y + b.radius + size * .20f).coerceAtMost(height - size * .60f)
 
     private fun circle(canvas: Canvas, x: Float, y: Float, r: Float, color: Int, stroke: Float = 0f) {
         style(color, stroke)

@@ -44,6 +44,8 @@ Open **Edit layout** from Play or Profiles. Drag controls directly on the full-s
 
 Switch between **Edit** and **Test** on the same canvas to try unsaved changes at gameplay size. The preview on the Play screen is also interactive and scales the gameplay proportions to fit its panel. Both previews show local input. Gameplay uses the saved layout.
 
+To show a short action name near a button, select it in **Edit layout** and open **Settings → Control → Button subtext**. For example, keep **A** inside the button and enter **Slash** as subtext. Droidoller tries below, above, right, then left while staying clear of nearby controls and labels. Leave it blank to omit it. In a crowded layout, make space around the button if the subtext has nowhere to fit.
+
 ### First-play control guide
 
 Select any control and enter optional text in **Settings → Control → What this control does**. For example, leave the visible label as **L** and write “Trail a shell behind the kart for defense.” Guides highlight one annotated control at a time on the actual layout. The guide appears above the controller, and the controls remain active.
