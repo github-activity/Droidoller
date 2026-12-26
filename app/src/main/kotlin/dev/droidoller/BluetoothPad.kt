@@ -406,7 +406,7 @@ internal class BluetoothPad(
                 queue.postDelayed(requestRegistration, 250)
                 return
             }
-            val descriptor = SwitchHid.descriptor().let { if (desktopReports) it + DesktopHid.descriptor() else it }
+            val descriptor = if (desktopReports) DesktopHid.compositeDescriptor() else SwitchHid.descriptor()
             val description = if (desktopReports) "Droidoller gamepad, mouse and keyboard" else "Droidoller gamepad"
             val sdp = BluetoothHidDeviceAppSdpSettings("Wireless Gamepad", description, "",
                 BluetoothHidDevice.SUBCLASS2_GAMEPAD, descriptor)

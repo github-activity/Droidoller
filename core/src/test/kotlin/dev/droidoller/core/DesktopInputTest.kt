@@ -25,6 +25,15 @@ class DesktopInputTest {
         listOf(mask, x and 255, (x shr 8) and 255, y and 255, (y shr 8) and 255)
     private fun keyboard(modifiers: Int, key: Int = 0) = DesktopHid.KEYBOARD to listOf(modifiers, 0, key, 0, 0, 0, 0, 0)
 
+    @Test fun compositeDescriptorAdvertisesTheMouseBeforeTheGamepadForMacOs() {
+        val descriptor = DesktopHid.compositeDescriptor()
+        val gamepadDescriptor = SwitchHid.descriptor()
+        // Generic Desktop, Mouse, Application, mouse report ID.
+        assertArrayEquals(byteArrayOf(0x05, 0x01, 0x09, 0x02, 0xa1.toByte(), 0x01, 0x85.toByte(), 0x02),
+            descriptor.copyOfRange(0, 8))
+        assertArrayEquals(gamepadDescriptor, descriptor.copyOfRange(descriptor.size - gamepadDescriptor.size, descriptor.size))
+    }
+
     @Test fun aimUsesRelativeDeltasAndStaysCapturedAcrossButtonsAndTheCenterLine() {
         assertNull(down(1, 1200f, 220f))
         assertTrue(router.isTracking(1))

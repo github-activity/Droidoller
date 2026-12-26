@@ -6,7 +6,7 @@ The reconnect regression tests cover a previously connected host that Android st
 
 ## Bluetooth mouse and keyboard reports
 
-The JVM tests cover relative aim movement and pointer ownership, simultaneous gamepad input, click and key release, and desktop profile round trips. The Linux `hid-tools` decoder independently read the composite descriptor and decoded reports with a held left click, X/Y movement of +300/−150, Shift+W, and neutral releases. The descriptor also retained the Switch gamepad reports. Physical Bluetooth pairing, mouse capture on macOS, and mouse input inside Switch games still need host testing.
+The JVM tests cover relative aim movement and pointer ownership, simultaneous gamepad input, click and key release, and desktop profile round trips. The Linux `hid-tools` decoder independently read the composite descriptor and decoded reports with a held left click, X/Y movement of +300/−150, Shift+W, and neutral releases. The mouse application collection comes before the Switch gamepad collection because Apple's HID event driver tries to classify X/Y as game controller axes before parsing relative pointer axes. A regression test checks this order and preserves the gamepad descriptor bytes. Physical Bluetooth pairing, cursor movement on macOS, and mouse input inside Switch games still need host testing. [Apple IOHIDEventDriver source](https://github.com/apple-oss-distributions/IOHIDFamily/blob/main/IOHIDFamily/IOHIDEventDriver.cpp#L2118)
 
 ## Linux gyro replay
 

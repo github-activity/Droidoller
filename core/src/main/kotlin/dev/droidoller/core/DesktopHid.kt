@@ -1,6 +1,6 @@
 package dev.droidoller.core
 
-/** Mouse and keyboard collections appended to the gamepad descriptor for desktop-enabled profiles. */
+/** Mouse and keyboard reports for the composite Bluetooth device. */
 class DesktopHid {
     private val mouse = ByteArray(5)
     private val keyboard = ByteArray(8)
@@ -61,7 +61,9 @@ class DesktopHid {
         const val MOUSE = 0x02
         const val KEYBOARD = 0x04
 
-        fun descriptor() = intArrayOf(
+        // macOS's HID event driver classifies later X/Y fields as controller axes
+        // once it has seen a gamepad. Keep the mouse application ahead of it.
+        fun compositeDescriptor() = intArrayOf(
             // Generic Desktop / Mouse, with a nested Pointer and signed relative X/Y.
             0x05, 0x01, 0x09, 0x02, 0xa1, 0x01, 0x85, MOUSE, 0x09, 0x01, 0xa1, 0x00,
             0x05, 0x09, 0x19, 0x01, 0x29, 0x03, 0x15, 0x00, 0x25, 0x01,
@@ -76,6 +78,6 @@ class DesktopHid {
             0x75, 0x03, 0x95, 0x01, 0x91, 0x03,
             0x05, 0x07, 0x19, 0x00, 0x29, 0x65, 0x15, 0x00, 0x25, 0x65,
             0x75, 0x08, 0x95, 0x06, 0x81, 0x00, 0xc0,
-        ).map(Int::toByte).toByteArray()
+        ).map(Int::toByte).toByteArray() + SwitchHid.descriptor()
     }
 }
